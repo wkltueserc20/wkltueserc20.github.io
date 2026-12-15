@@ -1,7 +1,7 @@
 // 睡眠備註的自我檢查：node src/utils/dateUtils.check.ts
 // 沒有測試框架，只靠 assert。備註在編輯時剝不掉舊前綴是修過的 bug，這裡擋回歸。
 import assert from 'node:assert/strict';
-import { buildSleepNote } from './dateUtils.ts';
+import { buildSleepNote, latestForDay } from './dateUtils.ts';
 
 const at = (h: number, m: number) => new Date(2026, 0, 1, h, m).getTime();
 
@@ -28,5 +28,20 @@ assert.equal(
 
 // 沒有備註就只有時間段，不要留下孤單的 " - "
 assert.equal(buildSleepNote(at(13, 5), at(14, 0), ''), '睡覺: 下午1:05 ~ 下午2:00');
+
+const midnight = at(0, 0);
+const base = { time: '', id: 'today', timestamp: midnight };
+const handoff = latestForDay([
+  { ...base, type: 'feeding' },
+  { ...base, type: 'feeding', id: 'deleted', timestamp: at(11, 0), isDeleted: true },
+  { ...base, type: 'babyfood', timestamp: midnight - 1 },
+  { ...base, type: 'medication', timestamp: at(24, 0) },
+  { ...base, type: 'sleep', timestamp: at(1, 0), endTimestamp: at(2, 0) },
+  { ...base, type: 'sleep', id: 'overnight', timestamp: at(-1, 0), endTimestamp: at(6, 0) },
+], midnight);
+assert.equal(handoff.size, 2);
+assert.equal(handoff.get('feeding')?.id, 'today');
+assert.equal(handoff.get('sleep')?.id, 'overnight');
+assert.equal(latestForDay([{ ...base, type: 'sleep', timestamp: at(-1, 0), amount: 120 }], midnight).size, 1);
 
 console.log('dateUtils.check: ok');

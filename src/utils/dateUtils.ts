@@ -26,6 +26,20 @@ export const getRecordTargetTs = (r: Record) => {
   return r.timestamp;
 };
 
+// 日界以裝置當地時間為準，跨夜睡眠依起床時間歸屬。
+export function latestForDay(records: Record[], midnight: number) {
+  const next = new Date(midnight).setHours(24, 0, 0, 0);
+  const latest = new Map<Record['type'], Record>();
+  for (const record of records) {
+    if (record.isDeleted) continue;
+    const time = getRecordTargetTs(record);
+    if (!(time >= midnight && time < next)) continue;
+    const previous = latest.get(record.type);
+    if (!previous || time > getRecordTargetTs(previous)) latest.set(record.type, record);
+  }
+  return latest;
+}
+
 export const formatTimeWithPeriod = (ts: number) => {
   const d = new Date(ts);
   const h = d.getHours();

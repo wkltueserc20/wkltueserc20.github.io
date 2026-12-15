@@ -1,4 +1,6 @@
 import { Baby, Bed, Sunrise, Utensils, ChevronDown, Users } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { getRecordTargetTs, latestForDay } from '../../utils/dateUtils';
 import type { Record } from '../../types';
 
 export function QuickRecord({
@@ -37,7 +39,31 @@ export function QuickRecord({
   );
 }
 
+const handoffTypes = ['feeding', 'sleep', 'babyfood', 'medication'] as const;
+const localMidnight = () => new Date().setHours(0, 0, 0, 0);
+
 export function Handoff({ records }: { records: Record[] }) {
+  const [today, setToday] = useState(localMidnight);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      clearTimeout(timer);
+      const now = new Date();
+      const next = new Date(now).setHours(24, 0, 0, 0);
+      setToday(now.setHours(0, 0, 0, 0));
+      timer = setTimeout(refresh, Math.max(1, next - Date.now()));
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
+  const latest = useMemo(() => latestForDay(records, today), [records, today]);
+
   return (
     <details className="panel handoff">
       <summary>
@@ -45,20 +71,17 @@ export function Handoff({ records }: { records: Record[] }) {
         照顧交接
         <ChevronDown size={18} />
       </summary>
-      {(['feeding', 'sleep', 'babyfood', 'medication'] as const).map((type, i) => {
-        const r = records.find((x) => x.type === type && !x.isDeleted);
-        const time =
-          r &&
-          new Date(r.endTimestamp || r.timestamp).toLocaleString('zh-TW', {
-            month: 'numeric',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          });
-        const detail = !r
-          ? '尚無紀錄'
-          : type === 'feeding'
+      {!handoffTypes.some((type) => latest.has(type)) && <p className="helper pb-3">今天尚無交接紀錄</p>}
+      {handoffTypes.map((type, i) => {
+        const r = latest.get(type);
+        if (!r) return null;
+        const time = new Date(getRecordTargetTs(r)).toLocaleTimeString('zh-TW', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        });
+        const detail =
+          type === 'feeding'
             ? (r.milkType === 'breast' ? '母奶 ' : '配方 ') + (r.amount ?? '—') + ' ml'
             : type === 'sleep'
               ? r.endTimestamp
@@ -72,11 +95,9 @@ export function Handoff({ records }: { records: Record[] }) {
             <strong>{['餵奶', '睡眠', '副食品', '用藥'][i]}</strong>
             <div>
               {detail}
-              {r && (
-                <p className="helper">
-                  {time} · {r.deviceName || '未命名裝置'}
-                </p>
-              )}
+              <p className="helper">
+                {time} · {r.deviceName || '未命名裝置'}
+              </p>
             </div>
           </div>
         );
