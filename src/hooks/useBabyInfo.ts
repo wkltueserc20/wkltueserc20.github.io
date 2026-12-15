@@ -1,32 +1,26 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import type { BabyInfo } from '../types';
 
 export const useBabyInfo = () => {
-  const [babyInfo, setBabyInfo] = useState<BabyInfo | null>(null);
-
-  useEffect(() => {
-    const savedInfo = localStorage.getItem('baby-info');
-    if (savedInfo) {
-      try {
-        setBabyInfo(JSON.parse(savedInfo));
-      } catch (e) {
-        console.error('Failed to parse baby info', e);
-      }
+  const [babyInfo, setBabyInfo] = useState<BabyInfo | null>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('baby-info') || 'null');
+    } catch {
+      return null;
     }
-  }, []);
+  });
 
-  useEffect(() => {
-    if (babyInfo) {
-      localStorage.setItem('baby-info', JSON.stringify(babyInfo));
-    }
-  }, [babyInfo]);
-
+  const [profileError, setError] = useState('');
   const updateBabyInfo = useCallback((info: BabyInfo) => {
-    setBabyInfo(info);
+    try {
+      localStorage.setItem('baby-info', JSON.stringify(info));
+      setBabyInfo(info);
+      setError('');
+      return true;
+    } catch {
+      setError('無法儲存寶寶資料，請確認裝置儲存空間。');
+      return false;
+    }
   }, []);
-
-  return {
-    babyInfo,
-    setBabyInfo: updateBabyInfo,
-  };
+  return { babyInfo, setBabyInfo: updateBabyInfo, profileError };
 };

@@ -53,8 +53,8 @@ export const DebugConsole: React.FC<DebugConsoleProps> = ({ babyInfo, onClose })
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setResults(data.records);
       setTotal(data.total);
-    } catch (err: any) {
-      setError(err.message || 'Query failed');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '查詢失敗');
       setResults(null);
     } finally {
       setLoading(false);

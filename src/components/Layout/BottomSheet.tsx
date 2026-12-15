@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useEffectEvent, useRef } from 'react';
 import { motion, AnimatePresence, useDragControls, type PanInfo } from 'framer-motion';
 
 interface BottomSheetProps {
@@ -16,20 +16,48 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, child
   // 只從抓手區啟動拖曳（dragListener={false}），否則內容區的捲動會跟拖曳打架
   const dragControls = useDragControls();
 
+  const sheet = useRef<HTMLDivElement>(null);
+  const close = useEffectEvent(onClose);
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      history.pushState({ bottomSheet: true }, '');
-      const onPopState = () => onClose();
-      window.addEventListener('popstate', onPopState);
-      return () => {
-        window.removeEventListener('popstate', onPopState);
-        if (!document.body.dataset.dragLock) document.body.style.overflow = '';
-      };
-    } else if (!document.body.dataset.dragLock) {
-      document.body.style.overflow = '';
+    if (!isOpen) return;
+    const trigger = document.activeElement as HTMLElement | null;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const key = crypto.randomUUID();
+    history.pushState({ sheet: key }, '');
+    const back = () => close();
+    function keyboard(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+      if (e.key !== 'Tab') return;
+      const nodes = Array.from(
+        sheet.current?.querySelectorAll<HTMLElement>('button:enabled,input:enabled,select:enabled,textarea:enabled') ??
+          [],
+      ).filter((n) => n.getClientRects().length);
+      const first = nodes[0],
+        last = nodes.at(-1);
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
     }
-  }, [isOpen, onClose]);
+    sheet.current?.querySelector('button')?.focus();
+    window.addEventListener('popstate', back);
+    document.addEventListener('keydown', keyboard);
+    return () => {
+      document.body.style.overflow = previous;
+      document.removeEventListener('keydown', keyboard);
+      window.removeEventListener('popstate', back);
+      if (history.state?.sheet === key) history.back();
+      trigger?.focus();
+    };
+  }, [isOpen]);
 
   const handleDragEnd = (_: unknown, info: PanInfo) => {
     if (info.offset.y > CLOSE_DISTANCE || info.velocity.y > CLOSE_VELOCITY) onClose();
@@ -38,7 +66,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, child
   return (
     <AnimatePresence>
       {isOpen && (
-        <div data-bottom-sheet className="fixed inset-0 z-[100] flex items-end justify-center">
+        <div
+          ref={sheet}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+          data-bottom-sheet
+          className="fixed inset-0 z-[100] flex items-end justify-center"
+        >
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -68,6 +103,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({ isOpen, onClose, child
               className="flex flex-col items-center py-4 sticky top-0 bg-white dark:bg-slate-800 z-10 select-none cursor-grab active:cursor-grabbing"
             >
               <div className="w-12 h-1.5 bg-slate-200 dark:bg-slate-600 rounded-full mb-2" />
+              <button
+                className="sheet-close"
+                aria-label="關閉表單"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={onClose}
+              >
+                ×
+              </button>
               {title && <h3 className="text-sm text-slate-400 uppercase tracking-widest">{title}</h3>}
             </div>
             <div className="px-6 pb-[calc(3rem+env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">

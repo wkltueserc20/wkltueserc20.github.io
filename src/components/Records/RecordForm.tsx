@@ -14,24 +14,34 @@ interface RecordFormProps {
   solidFoodLabels: string[];
   medicationLabels: string[];
   defaultType?: RecordType;
+  busy:boolean;
 }
 
 export const RecordForm: React.FC<RecordFormProps> = ({
-  isEditing, records, onSave, onCancel, activeSleep, onStartSleep, solidFoodLabels, medicationLabels, defaultType,
+  busy,isEditing, records, onSave, onCancel, activeSleep, onStartSleep, solidFoodLabels, medicationLabels, defaultType,
 }) => {
   // 編輯中的那筆紀錄，掛載時決定初始值用
   const editing = isEditing ? records.find((rec) => rec.id === isEditing) ?? null : null;
   const [init] = useState(() => initialFields(editing, defaultType));
 
   const [type, setType] = useState<RecordType>(init.type);
-  const [milkType, setMilkType] = useState<MilkType>(init.milkType);
+  const [milkType, setMilkType] = useState<MilkType>((!editing && records.find(r=>r.type==='feeding'&&!r.isDeleted)?.milkType)||init.milkType);
+  const commonAmounts=useMemo(()=>{
+    const counts=new Map<number,number>();
+    for(const r of records){
+      if(!r.isDeleted&&r.type==='feeding'&&r.milkType===milkType&&r.amount&&r.amount>0)
+        counts.set(r.amount,(counts.get(r.amount)||0)+1);
+    }
+    const common=Array.from(counts.keys()).sort((a,b)=>counts.get(b)!-counts.get(a)!);
+    return [...new Set([...common,160,180,200,220,240])].slice(0,5);
+  },[records,milkType]);
   const [amount, setAmount] = useState<number>(init.amount);
   const [weight, setWeight] = useState<number>(init.weight);
   const [height, setHeight] = useState<number>(init.height);
   const [note, setNote] = useState<string>(init.note);
   const [recordTime, setRecordTime] = useState<string>(init.recordTime);
   const [recordEndTime, setRecordEndTime] = useState<string>(init.recordEndTime);
-  const [foodCategory, setFoodCategory] = useState(init.foodCategory);
+  const [foodCategory] = useState(init.foodCategory);
   const [foodName, setFoodName] = useState(init.foodName);
   const [foodGrams, setFoodGrams] = useState(init.foodGrams);
   const [foodIngredients, setFoodIngredients] = useState<string[]>(init.foodIngredients);
@@ -66,12 +76,6 @@ export const RecordForm: React.FC<RecordFormProps> = ({
       note, recordTime,
       recordEndTime: type === 'sleep' ? recordEndTime : undefined,
     });
-    if (!isEditing) {
-      setAmount(180); setNote(''); setWeight(3.5); setHeight(50); setMilkType('formula'); setType('feeding');
-      setFoodCategory(''); setFoodName(''); setFoodGrams(120); setFoodIngredients([]); setIngredientInput(''); setTemperature(36.5);
-      setMedName(''); setMedAmount(''); setMedUnit('mg');
-      setRecordTime(formatLocalValue(new Date()));
-    }
   };
 
   // 所有歷史食材（從 records 計算）
@@ -97,7 +101,7 @@ export const RecordForm: React.FC<RecordFormProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-xl p-6 border border-slate-100 dark:border-slate-700 space-y-6 animate-in slide-in-from-bottom-6 duration-500 text-slate-800 dark:text-slate-200 overflow-hidden">
+      <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-xl p-6 border border-slate-100 dark:border-slate-700 space-y-4 text-slate-800 dark:text-slate-200 form-inner">
         <div className="bg-slate-50 dark:bg-slate-700 p-1.5 rounded-xl space-y-1">
           <div className="flex gap-1">
             {([
@@ -140,12 +144,12 @@ export const RecordForm: React.FC<RecordFormProps> = ({
               填入現在
             </button>
           </div>
-          <input type="datetime-local" value={recordTime} onChange={(e) => setRecordTime(e.target.value)} className={inputCls} />
+          <input type="datetime-local" aria-label="紀錄時間" value={recordTime} onChange={(e) => setRecordTime(e.target.value)} className={inputCls} />
 
           {type === 'sleep' && isEditing && (
             <div className="space-y-1.5 animate-in fade-in text-left">
               <label className="text-xs text-slate-400 uppercase tracking-widest px-1 font-semibold">起床時刻</label>
-              <input type="datetime-local" value={recordEndTime} onChange={(e) => setRecordEndTime(e.target.value)} className={inputCls} />
+              <input type="datetime-local" aria-label="結束時間" value={recordEndTime} onChange={(e) => setRecordEndTime(e.target.value)} className={inputCls} />
             </div>
           )}
 
@@ -163,7 +167,7 @@ export const RecordForm: React.FC<RecordFormProps> = ({
                 ))}
               </div>
               <div className="flex gap-2 flex-wrap">
-                {[160, 180, 200, 220, 240].map((v) => (
+                {commonAmounts.map((v) => (
                   <button key={v} type="button" onClick={() => setAmount(v)}
                     className={`flex-1 min-w-[50px] py-2.5 rounded-xl text-xs transition-all font-semibold ${
                       amount === v ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-50 dark:bg-slate-700 text-slate-400 border border-slate-100 dark:border-slate-600'
@@ -174,12 +178,12 @@ export const RecordForm: React.FC<RecordFormProps> = ({
                 ))}
               </div>
               <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-700 p-4 rounded-2xl border border-slate-100 dark:border-slate-600">
-                <button type="button" onClick={() => setAmount(Math.max(0, amount - 5))} className="w-12 h-12 bg-white dark:bg-slate-600 rounded-xl shadow text-xl text-indigo-600 dark:text-indigo-400 active:scale-90">-</button>
+                <button type="button" aria-label="減少 10 ml" onClick={() => setAmount(Math.max(0, amount - 10))} className="w-12 h-12 bg-white dark:bg-slate-600 rounded-xl shadow text-xl text-indigo-600 dark:text-indigo-400 active:scale-90">-</button>
                 <div className="text-center">
                   <span className="text-4xl text-slate-900 dark:text-slate-100 tracking-tighter font-bold">{amount}</span>
                   <span className="text-xs ml-2 text-slate-400 uppercase">ML</span>
                 </div>
-                <button type="button" onClick={() => setAmount(amount + 5)} className="w-12 h-12 bg-white dark:bg-slate-600 rounded-xl shadow text-xl text-indigo-600 dark:text-indigo-400 active:scale-90">+</button>
+                <button type="button" aria-label="增加 10 ml" onClick={() => setAmount(amount + 10)} className="w-12 h-12 bg-white dark:bg-slate-600 rounded-xl shadow text-xl text-indigo-600 dark:text-indigo-400 active:scale-90">+</button>
               </div>
             </div>
           )}
@@ -187,7 +191,7 @@ export const RecordForm: React.FC<RecordFormProps> = ({
           {type === 'sleep' && !isEditing && (
             <div className="text-center py-3 animate-in fade-in">
               {!activeSleep ? (
-                <button onClick={() => onStartSleep(recordTime)} className="w-full bg-slate-900 dark:bg-indigo-600 text-white py-4 rounded-2xl font-bold text-lg shadow-xl active:scale-95 transition-all">
+                <button disabled={busy} onClick={() => onStartSleep(recordTime)} className="w-full bg-slate-900 dark:bg-indigo-600 text-white py-4 rounded-2xl font-bold text-lg shadow-xl active:scale-95 transition-all">
                   開始睡覺 😴
                 </button>
               ) : (
@@ -396,12 +400,15 @@ export const RecordForm: React.FC<RecordFormProps> = ({
             </div>
           )}
 
-          <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="備註內容..." className={inputCls} />
+          <details open={!!init.note}>
+            <summary className="cursor-pointer py-3 text-sm font-semibold">備註（選填）</summary>
+            <textarea aria-label="備註" value={note} onChange={e=>setNote(e.target.value)} placeholder="備註內容…" className={inputCls}/>
+          </details>
         </div>
 
         {(type !== 'sleep' || isEditing) && type !== 'vaccine' && (
-          <div className="flex gap-4 pt-2">
-            <button onClick={handleSubmit} className="flex-[2] bg-indigo-600 text-white py-4 rounded-2xl font-semibold shadow-xl active:scale-95 transition-transform text-sm uppercase">
+          <div className="sheet-actions flex gap-4 pt-2">
+            <button disabled={busy} onClick={handleSubmit} className="flex-[2] bg-indigo-600 text-white py-4 rounded-2xl font-semibold shadow-xl active:scale-95 transition-transform text-sm uppercase">
               {isEditing ? '儲存修改' : '新增紀錄'}
             </button>
             {isEditing && (

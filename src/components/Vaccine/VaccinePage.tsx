@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import type { Record, BabyInfo } from '../../types';
 import { TW_VACCINE_SCHEDULE, getScheduledDate } from './vaccineSchedule';
 import { formatLocalValue } from '../../utils/dateUtils';
@@ -6,10 +6,10 @@ import { formatLocalValue } from '../../utils/dateUtils';
 interface VaccinePageProps {
   records: Record[];
   babyInfo: BabyInfo;
-  onAddVaccine: (vaccine: Omit<Record, 'id' | 'time' | 'updatedAt'>) => void;
-  onMarkDone: (record: Record, actualDate: number) => void;
-  onEditVaccine: (record: Record, newEndTimestamp: number, newNote: string, newSubType: string, newLabel: string, newAmount?: number) => void;
-  onEditPendingVaccine: (record: Record, newTimestamp: number, newNote: string, newSubType: string, newLabel: string) => void;
+  onAddVaccine: (vaccine: Omit<Record, 'id' | 'time' | 'updatedAt'>[]) => Promise<boolean>;
+  onMarkDone: (record: Record, actualDate: number) => Promise<boolean>;
+  onEditVaccine: (record: Record, newEndTimestamp: number, newNote: string, newSubType: string, newLabel: string, newAmount?: number) => Promise<boolean>;
+  onEditPendingVaccine: (record: Record, newTimestamp: number, newNote: string, newSubType: string, newLabel: string) => Promise<boolean>;
   onDeleteVaccine: (id: string) => void;
 }
 
@@ -53,30 +53,30 @@ export const VaccinePage: React.FC<VaccinePageProps> = ({
     v => !alreadyImported.has(`${v.name}|${v.dose}`)
   );
 
-  const handleImportSchedule = () => {
-    unimportedSchedule.forEach(v => {
+  const handleImportSchedule = async () => {
+    const entries=unimportedSchedule.map(v => {
       const scheduledTs = getScheduledDate(babyInfo.birthday, v.monthAge);
-      onAddVaccine({
-        type: 'vaccine',
+      return {
+        type: 'vaccine' as const,
         subType: v.name,
         label: v.dose,
         timestamp: scheduledTs,
         note: `建議 ${v.monthAge} 個月`,
-      });
+      };
     });
-    setShowScheduleImport(false);
+    if(await onAddVaccine(entries))setShowScheduleImport(false);
   };
 
-  const handleAddCustom = () => {
+  const handleAddCustom = async () => {
     if (!customName.trim()) return;
     const ts = new Date(customDate).getTime();
-    onAddVaccine({
+    if(!Number.isFinite(ts)||!await onAddVaccine([{
       type: 'vaccine',
       subType: customName.trim(),
       label: customDose.trim() || '第1劑',
       timestamp: ts,
       amount: customAmount !== '' ? Number(customAmount) : undefined,
-    });
+    }]))return;
     setCustomName('');
     setCustomDose('');
     setCustomAmount('');
@@ -92,12 +92,12 @@ export const VaccinePage: React.FC<VaccinePageProps> = ({
     setEditAmount(r.amount != null ? String(r.amount) : '');
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editRecord) return;
     const ts = new Date(editDate).getTime();
     if (isNaN(ts)) return;
     const amt = editAmount !== '' ? Number(editAmount) : undefined;
-    onEditVaccine(editRecord, ts, editNote, editSubType, editLabel, amt);
+    if(!await onEditVaccine(editRecord, ts, editNote, editSubType, editLabel, amt))return;
     setEditRecord(null);
   };
 
@@ -109,16 +109,21 @@ export const VaccinePage: React.FC<VaccinePageProps> = ({
     setPendingEditLabel(r.label || '');
   };
 
-  const handleSavePendingEdit = () => {
+  const handleSavePendingEdit = async () => {
     if (!pendingEditRecord) return;
     const ts = new Date(pendingEditDate).getTime();
     if (isNaN(ts)) return;
-    onEditPendingVaccine(pendingEditRecord, ts, pendingEditNote, pendingEditSubType, pendingEditLabel);
+    if(!await onEditPendingVaccine(pendingEditRecord, ts, pendingEditNote, pendingEditSubType, pendingEditLabel))return;
     setPendingEditRecord(null);
   };
 
   const formatDate = (ts: number) => new Date(ts).toLocaleDateString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric' });
-  const daysUntil = (ts: number) => Math.ceil((ts - Date.now()) / 86400000);
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    const timer=setInterval(()=>setNow(Date.now()),60000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const daysUntil = (ts: number) => Math.ceil((ts - now) / 86400000);
 
   const formatAgeAtShot = (shotTs: number): string => {
     const birth = new Date(babyInfo.birthday);
@@ -349,9 +354,9 @@ export const VaccinePage: React.FC<VaccinePageProps> = ({
               />
             </div>
             <button
-              onClick={() => {
+              onClick={async () => {
                 const ts = new Date(confirmDoneDate).getTime();
-                if (!isNaN(ts)) { onMarkDone(confirmDoneRecord, ts); setConfirmDoneRecord(null); }
+                if (!isNaN(ts) && await onMarkDone(confirmDoneRecord, ts))setConfirmDoneRecord(null);
               }}
               className="w-full py-3.5 bg-emerald-600 text-white rounded-xl text-sm font-semibold active:scale-95 transition-all"
             >

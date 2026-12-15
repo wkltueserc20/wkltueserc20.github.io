@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useRef } from 'react';
 import type { Record } from '../../types';
 import { formatTimeWithPeriod } from '../../utils/dateUtils';
 
@@ -28,7 +28,7 @@ interface SummaryCardsProps {
 export const SummaryCards: React.FC<SummaryCardsProps> = ({
   searchDate, setSearchDate, isTodaySearch, stats, dailySolidFoodGrams, dailyMedCount, dailyMedRecords,
 }) => {
-  const [showDetail, setShowDetail] = useState(false);
+  const detail=useRef<HTMLDialogElement>(null);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const goTo = (offset: number) => {
@@ -46,7 +46,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
   })();
 
   const handlePressStart = () => {
-    pressTimer.current = setTimeout(() => setShowDetail(true), 500);
+    pressTimer.current = setTimeout(() => detail.current?.showModal(), 500);
   };
   const handlePressEnd = () => {
     if (pressTimer.current) clearTimeout(pressTimer.current);
@@ -64,8 +64,8 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
         {/* Date navigation */}
         <div className="flex items-center justify-between px-5 pt-4 pb-3">
           <button
-            onClick={() => goTo(-1)}
-            className="w-8 h-8 flex items-center justify-center text-slate-300 dark:text-slate-500 active:scale-90 transition-all text-xs"
+            aria-label="上一天" onClick={() => goTo(-1)}
+            className="w-11 h-11 flex items-center justify-center text-slate-600 dark:text-slate-500 active:scale-90 transition-all text-xs"
           >
             ◀
           </button>
@@ -81,9 +81,9 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
             )}
           </div>
           <button
-            onClick={() => goTo(1)}
+            aria-label="下一天" onClick={() => goTo(1)}
             disabled={isTodaySearch}
-            className="w-8 h-8 flex items-center justify-center text-slate-300 dark:text-slate-500 active:scale-90 transition-all text-xs disabled:opacity-20"
+            className="w-11 h-11 flex items-center justify-center text-slate-600 dark:text-slate-500 active:scale-90 transition-all text-xs disabled:opacity-20"
           >
             ▶
           </button>
@@ -91,7 +91,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
 
         {/* Compact stats row */}
         <div
-          className="flex items-center justify-around px-4 pb-3 select-none"
+          className="summary-row items-center pb-2 select-none"
           onTouchStart={handlePressStart}
           onTouchEnd={handlePressEnd}
           onMouseDown={handlePressStart}
@@ -103,7 +103,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
             <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400 leading-none">
               {stats.milkTotal > 0 ? stats.milkTotal : '—'}
             </span>
-            <span className="text-[9px] text-slate-400 uppercase tracking-wide">ml</span>
+            <span className="text-[9px] text-slate-400 uppercase tracking-wide">奶量 ml</span>
           </div>
 
           <div className="w-px h-8 bg-slate-100 dark:bg-slate-700" />
@@ -137,7 +137,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
                 <span className="text-sm font-bold text-green-600 dark:text-green-400 leading-none">
                   {dailySolidFoodGrams}
                 </span>
-                <span className="text-[9px] text-slate-400 uppercase tracking-wide">g</span>
+                <span className="text-[9px] text-slate-400 uppercase tracking-wide">副食品 g</span>
               </div>
             </>
           )}
@@ -170,21 +170,16 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
         </div>
 
         <div className="pb-2 text-center">
-          <span className="text-[10px] text-slate-400 dark:text-slate-500 tracking-wide">長按查看詳情</span>
+          <button className="detail-button" onClick={()=>detail.current?.showModal()}>查看當日詳情 ›</button>
         </div>
       </div>
 
       {/* Detail modal */}
-      {showDetail && (
-        <div className="fixed inset-0 z-[150] flex items-end justify-center p-4" onClick={() => setShowDetail(false)}>
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" />
-          <div
-            className="relative bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-2xl w-full max-w-sm space-y-1"
-            onClick={e => e.stopPropagation()}
-          >
+      <dialog ref={detail} aria-label="當日摘要" className="review" onClick={e=>{if(e.target===e.currentTarget)detail.current?.close()}}>
+          <div className="space-y-1">
             <div className="flex justify-between items-center mb-3">
               <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{dateLabel} 摘要</span>
-              <button onClick={() => setShowDetail(false)} className="text-slate-400 active:scale-90">✕</button>
+              <button aria-label="關閉摘要" onClick={() => detail.current?.close()} className="text-slate-400 active:scale-90">✕</button>
             </div>
 
             <div className="flex justify-between items-center py-3 border-b border-slate-50 dark:border-slate-700">
@@ -286,8 +281,7 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
               </div>
             )}
           </div>
-        </div>
-      )}
+      </dialog>
     </>
   );
 };

@@ -1,7 +1,7 @@
 {
   "name": "wkltueserc20.github.io",
   "private": true,
-  "version": "9.12.0",
+  "version": "10.0.0",
   "type": "module",
   "homepage": "https://wkltueserc20.github.io/",
   "scripts": {
@@ -10,20 +10,27 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
+    "deploy": "gh-pages -d dist",
+    "test": "node src/utils/dateUtils.check.ts && node src/components/Records/recordFormFields.check.ts && node src/utils/backup.check.ts && node src/db/sync.check.ts",
+    "check:worker": "tsc --target es2022 --module esnext --moduleResolution bundler --skipLibCheck --noEmit --strict --types @cloudflare/workers-types worker/src/index.ts"
   },
   "dependencies": {
+    "@astryxdesign/theme-neutral": "^0.7.25",
     "@tailwindcss/postcss": "^4.2.1",
     "date-fns": "^4.1.0",
     "dexie": "^4.3.0",
     "framer-motion": "^12.35.2",
+    "lucide-react": "^1.91.0",
+    "papaparse": "^5.7.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.7.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
@@ -31,6 +38,7 @@
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
+    "fake-indexeddb": "^6.2.9",
     "gh-pages": "^6.3.0",
     "globals": "^16.5.0",
     "postcss": "^8.5.6",

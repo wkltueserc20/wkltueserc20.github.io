@@ -3,15 +3,12 @@ import type { Record, TabType, RecordType, RecordFormData } from './types';
 import { useBabyInfo } from './hooks/useBabyInfo';
 import { useRecords } from './hooks/useRecords';
 import { useSync } from './hooks/useSync';
-import {
-  isSameDay,
-  getYesterdayDateString,
-  getRecordTargetTs,
-  buildSleepNote,
-} from './utils/dateUtils';
-import { parseCSVLine } from './utils/csvUtils';
+import { isSameDay, getYesterdayDateString, getRecordTargetTs, buildSleepNote } from './utils/dateUtils';
+import { BackupPanel } from './components/Settings/BackupPanel';
+import { QuickRecord, Handoff } from './components/Home/QuickRecord';
+import { House, ChartColumn, BookOpen, Settings, Plus, Moon, Sun } from 'lucide-react';
 import { SummaryCards } from './components/Stats/SummaryCards';
-const StatsTab = lazy(() => import('./components/Stats/StatsTab').then(m => ({ default: m.StatsTab })));
+const StatsTab = lazy(() => import('./components/Stats/StatsTab').then((m) => ({ default: m.StatsTab })));
 import { RecordForm } from './components/Records/RecordForm';
 import { RecordList } from './components/Records/RecordList';
 import { SettingsPanel } from './components/Settings/SettingsPanel';
@@ -19,7 +16,7 @@ import { SyncStatus } from './components/Layout/SyncStatus';
 import { BottomSheet } from './components/Layout/BottomSheet';
 import { SleepBanner } from './components/Layout/SleepBanner';
 import { ConfirmDialog } from './components/Layout/ConfirmDialog';
-import { SyncGuide } from './components/Home/SyncGuide';
+
 import { FeedCountdown } from './components/Home/FeedCountdown';
 import { RecordsPage } from './components/Records/RecordsPage';
 
@@ -36,8 +33,8 @@ const readLastType = (): RecordType | undefined => {
 
 function App() {
   // --- States & Hooks ---
-  const { babyInfo, setBabyInfo } = useBabyInfo();
-  const { records, isLoading, addRecord, updateRecord, setAllRecords } = useRecords();
+  const { babyInfo, setBabyInfo, profileError } = useBabyInfo();
+  const { records, isLoading, write, pending, failed } = useRecords();
   const [currentTab, setCurrentTab] = useState<TabType>('home');
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const [darkMode, setDarkMode] = useState(() => {
@@ -47,9 +44,9 @@ function App() {
   });
   const [filter, setFilter] = useState<'all' | RecordType>('all');
   const [searchDate, setSearchDate] = useState<string>(new Date().toLocaleDateString('en-CA'));
-  const activeSleep = useMemo(() =>
-    records.find(r => r.type === 'sleep' && !r.endTimestamp && !r.isDeleted && !r.amount) ?? null,
-    [records]
+  const activeSleep = useMemo(
+    () => records.find((r) => r.type === 'sleep' && !r.endTimestamp && !r.isDeleted && !r.amount) ?? null,
+    [records],
   );
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -69,64 +66,64 @@ function App() {
   }, []);
 
   const haptic = useCallback((ms = 10) => {
-    try { navigator.vibrate?.(ms); } catch { /* 裝置不支援震動就算了 */ }
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* 裝置不支援震動就算了 */
+    }
   }, []);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
     document.documentElement.classList.toggle('dark', darkMode);
-    localStorage.setItem('dark-mode', darkMode ? '1' : '0');
+    try {
+      localStorage.setItem('dark-mode', darkMode ? '1' : '0');
+    } catch {
+      showToast('無法儲存顯示偏好');
+    }
     // 深色模式是 class 驅動（不跟隨系統），所以狀態列顏色要自己同步，
     // 兩個 theme-color meta 都寫同一值，瀏覽器挑到哪個都對
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) =>
-      m.setAttribute('content', darkMode ? '#1e293b' : '#ffffff')
-    );
-  }, [darkMode]);
+    document
+      .querySelectorAll('meta[name="theme-color"]')
+      .forEach((m) => m.setAttribute('content', darkMode ? '#1e293b' : '#ffffff'));
+  }, [darkMode, showToast]);
 
-  const {
-    isConnected,
-    isSyncing,
-    syncError,
-    fullSync,
-    forceFullSync,
-  } = useSync(babyInfo, showToast);
+  const { isConnected, isSyncing, syncError, fullSync, forceFullSync, lastSync, offline } = useSync(
+    babyInfo,
+    showToast,
+    !isLoading && !failed,
+  );
 
-  const recordsRef = useRef(records);
   const pullYRef = useRef<number | null>(null);
   const pullHapticRef = useRef(false);
-  useEffect(() => { recordsRef.current = records; }, [records]);
-
-  const initialSyncRef = useRef(false);
-  useEffect(() => {
-    if (isConnected && babyInfo && !initialSyncRef.current) {
-      initialSyncRef.current = true;
-      fullSync(recordsRef.current, setAllRecords);
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [duplicate, setDuplicate] = useState<{ row: Record; proceed: () => void }>();
+  const dirty = useRef(false);
+  const editVersion = useRef<number | undefined>(undefined);
+  const closeForm = () => {
+    if (saving.current || (dirty.current && !window.confirm('放棄尚未儲存的內容？'))) return;
+    dirty.current = false;
+    setShowForm(false);
+    setIsEditing(null);
+    setFormDefaultType(undefined);
+  };
+  async function persist(rows: Record[], mode: 'add' | 'edit' | 'import' = 'edit') {
+    if (saving.current) return false;
+    saving.current = true;
+    setBusy(true);
+    try {
+      await write(rows, mode);
+      fullSync(true);
+      return true;
+    } catch {
+      showToast('儲存失敗，請確認空間與最新紀錄後重試');
+      return false;
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
-  }, [isConnected, babyInfo, fullSync, setAllRecords]);
-
-  // 這個 effect 只需要知道「能不能同步」，不需要 babyInfo 的內容，
-  // 抽成 boolean 才不會 babyInfo 一改就重綁 listener
-  const canAutoSync = isConnected && !!babyInfo;
-  useEffect(() => {
-    if (!canAutoSync) return;
-
-    const triggerSync = () => {
-      fullSync(recordsRef.current, setAllRecords, { silent: true });
-    };
-
-    const handleAutoSync = () => {
-      if (document.visibilityState === 'visible') triggerSync();
-    };
-
-    const handleOnline = () => triggerSync();
-
-    document.addEventListener('visibilitychange', handleAutoSync);
-    window.addEventListener('online', handleOnline);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleAutoSync);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, [canAutoSync, fullSync, setAllRecords]);
+  }
 
   // --- Derived Data (Stats) ---
   const stats = useMemo(() => {
@@ -140,7 +137,10 @@ function App() {
       .filter((r) => r.type === 'sleep')
       .reduce((max, r) => Math.max(max, r.amount || 0), 0);
 
-    const yMilkTotal = yesterdayRecords.reduce((acc, curr) => acc + (curr.type === 'feeding' ? curr.amount || 0 : 0), 0);
+    const yMilkTotal = yesterdayRecords.reduce(
+      (acc, curr) => acc + (curr.type === 'feeding' ? curr.amount || 0 : 0),
+      0,
+    );
     const ySleepMins = yesterdayRecords.reduce((acc, curr) => acc + (curr.type === 'sleep' ? curr.amount || 0 : 0), 0);
 
     const latestGrowth = records.find((r) => !r.isDeleted && r.type === 'growth');
@@ -148,18 +148,14 @@ function App() {
       ? Math.floor((new Date(searchDate).getTime() - latestGrowth.timestamp) / MS_PER_DAY)
       : null;
 
-    const tempRecords = dayRecords.filter(r => r.type === 'temperature');
-    const maxTemp = tempRecords.length > 0
-      ? Math.max(...tempRecords.map(r => r.amount || 0))
-      : null;
+    const tempRecords = dayRecords.filter((r) => r.type === 'temperature');
+    const maxTemp = tempRecords.length > 0 ? Math.max(...tempRecords.map((r) => r.amount || 0)) : null;
 
     const dailySolidFoodGrams = dayRecords
-      .filter(r => r.type === 'babyfood')
+      .filter((r) => r.type === 'babyfood')
       .reduce((acc, r) => acc + (r.amount || 0), 0);
 
-    const dailyMedRecords = dayRecords
-      .filter(r => r.type === 'medication')
-      .sort((a, b) => b.timestamp - a.timestamp);
+    const dailyMedRecords = dayRecords.filter((r) => r.type === 'medication').sort((a, b) => b.timestamp - a.timestamp);
 
     return {
       milkTotal,
@@ -174,19 +170,22 @@ function App() {
       dailyMedRecords,
       yesterday: {
         milkTotal: yMilkTotal,
-        sleepMins: ySleepMins
-      }
+        sleepMins: ySleepMins,
+      },
     };
   }, [records, searchDate]);
 
   const solidFoodLabels = useMemo(() => {
     const seen = new Set<string>();
     return records
-      .filter(r => !r.isDeleted && r.type === 'babyfood' && r.label)
+      .filter((r) => !r.isDeleted && r.type === 'babyfood' && r.label)
       .sort((a, b) => b.timestamp - a.timestamp)
       .reduce<string[]>((acc, r) => {
         const name = r.label!;
-        if (!seen.has(name)) { seen.add(name); acc.push(name); }
+        if (!seen.has(name)) {
+          seen.add(name);
+          acc.push(name);
+        }
         return acc;
       }, []);
   }, [records]);
@@ -194,11 +193,14 @@ function App() {
   const medicationLabels = useMemo(() => {
     const seen = new Set<string>();
     return records
-      .filter(r => !r.isDeleted && r.type === 'medication' && r.label)
+      .filter((r) => !r.isDeleted && r.type === 'medication' && r.label)
       .sort((a, b) => b.timestamp - a.timestamp)
       .reduce<string[]>((acc, r) => {
         const name = r.label!;
-        if (!seen.has(name)) { seen.add(name); acc.push(name); }
+        if (!seen.has(name)) {
+          seen.add(name);
+          acc.push(name);
+        }
         return acc;
       }, []);
   }, [records]);
@@ -206,7 +208,8 @@ function App() {
   // --- Actions ---
   const myDevice = babyInfo?.deviceName || '';
 
-  const handleStartSleep = (time: string) => {
+  const handleStartSleep = async (time: string) => {
+    if (activeSleep) return;
     const st = new Date(time).getTime();
     if (isNaN(st)) return;
     const newRec: Record = {
@@ -219,14 +222,14 @@ function App() {
       updatedAt: Date.now(),
       deviceName: myDevice,
     };
-    addRecord(newRec);
+    if (!(await persist([newRec], 'add'))) return;
+    dirty.current = false;
+    closeForm();
     haptic();
-    const newRecords = [newRec, ...records].sort((a, b) => b.timestamp - a.timestamp);
-    fullSync(newRecords, setAllRecords);
     showToast('開始紀錄睡眠 😴');
   };
 
-  const handleFinishSleep = () => {
+  const handleFinishSleep = async () => {
     if (!activeSleep) return;
     const nowTs = Date.now();
     const diffMins = Math.floor((nowTs - activeSleep.timestamp) / MS_PER_MIN);
@@ -238,18 +241,12 @@ function App() {
       note: buildSleepNote(activeSleep.timestamp, nowTs, activeSleep.note),
       updatedAt: nowTs,
     };
-    updateRecord(updatedRec);
+    if (!(await persist([{ ...updatedRec, deviceName: myDevice }]))) return;
     haptic(20);
-    const updatedRecords = records.map(r => r.id === activeSleep.id ? updatedRec : r);
-    fullSync(updatedRecords, setAllRecords);
     showToast('寶寶起床了 ☀️ 紀錄已存檔');
   };
 
-  const handleSaveRecord = (recordData: RecordFormData) => {
-    if (FORM_TYPES.includes(recordData.type)) {
-      setLastType(recordData.type);
-      localStorage.setItem('last-record-type', recordData.type);
-    }
+  const handleSaveRecord = async (recordData: RecordFormData, approved = false) => {
     const ts = new Date(recordData.recordTime).getTime();
     let fAm = recordData.amount;
     const fEnd = recordData.recordEndTime ? new Date(recordData.recordEndTime).getTime() : undefined;
@@ -279,201 +276,174 @@ function App() {
       deviceName: myDevice,
     };
 
-    let updatedRecords: Record[];
+    if (!Number.isFinite(ts) || (fEnd !== undefined && (!Number.isFinite(fEnd) || fEnd < ts))) {
+      showToast('請確認開始與結束時間');
+      return;
+    }
+    if (recordData.type === 'feeding' && !(Number(recordData.amount) > 0)) {
+      showToast('請填寫奶量');
+      return;
+    }
     if (isEditing) {
       const target = records.find((r) => r.id === isEditing);
-      const newRec = { ...target, ...base } as Record;
-      updateRecord(newRec);
-      updatedRecords = records.map((r) => (r.id === isEditing ? newRec : r));
-      setIsEditing(null);
-      showToast('修改成功 ✅');
+      if (!target || target.isDeleted) {
+        showToast('此紀錄已刪除');
+        return;
+      }
+      if (target.updatedAt !== editVersion.current) {
+        showToast('此紀錄已在別處更新，請重新開啟確認');
+        return;
+      }
+      if (!(await persist([{ ...target, ...base }]))) return;
+      showToast('已儲存修改');
     } else {
-      const newId = crypto.randomUUID();
-      const newRec = { id: newId, ...base } as Record;
-      addRecord(newRec);
-      updatedRecords = [newRec, ...records];
-      showToast('新增成功 ✨');
+      const match = records.find(
+        (r) =>
+          !r.isDeleted &&
+          r.type === recordData.type &&
+          Math.abs(ts - r.timestamp) <= 5 * MS_PER_MIN &&
+          r.amount === base.amount &&
+          r.milkType === base.milkType &&
+          r.label === base.label &&
+          r.subType === base.subType &&
+          r.weight === base.weight &&
+          r.height === base.height,
+      );
+      if (!approved && match) {
+        setDuplicate({ row: match, proceed: () => void handleSaveRecord(recordData, true) });
+        return;
+      }
+      const row = { ...base, id: crypto.randomUUID() } as Record;
+      if (!(await persist([row], 'add'))) return;
+      showToast('已儲存至本機', async () => {
+        if (await persist([{ ...row, isDeleted: true, updatedAt: Date.now() }])) showToast('已復原');
+      });
     }
-    setShowForm(false);
-    fullSync(updatedRecords, setAllRecords);
+    if (FORM_TYPES.includes(recordData.type)) {
+      setLastType(recordData.type);
+      try {
+        localStorage.setItem('last-record-type', recordData.type);
+      } catch {
+        /* preference is optional */
+      }
+    }
+    dirty.current = false;
+    closeForm();
+    haptic();
   };
 
   const handleDeleteRecord = (id: string) => {
     setDeleteTarget(id);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteTarget) return;
     const target = records.find((r) => r.id === deleteTarget);
     if (!target) return;
     const updatedRec = { ...target, isDeleted: true, updatedAt: Date.now() };
-    updateRecord(updatedRec);
-    const newRecs = records.map(r => r.id === deleteTarget ? updatedRec : r);
+    if (!(await persist([updatedRec]))) return;
     haptic(15);
-    fullSync(newRecs, setAllRecords);
     setDeleteTarget(null);
 
-    const undoDelete = () => {
+    const undoDelete = async () => {
       const restored = { ...target, isDeleted: false, updatedAt: Date.now() };
-      updateRecord(restored);
-      const restoredRecs = records.map(r => r.id === target.id ? restored : r);
-      fullSync(restoredRecs, setAllRecords);
+      if (!(await persist([restored]))) return;
       showToast('已復原 ✅');
     };
     showToast('已刪除 🗑️', undoDelete);
   };
 
-  const handleAddVaccine = (data: Omit<Record, 'id' | 'time' | 'updatedAt'>) => {
-    const nowTs = Date.now();
-    const newRec: Record = {
-      ...data,
-      id: crypto.randomUUID(),
-      time: new Date(data.timestamp).toLocaleString('zh-TW'),
-      updatedAt: nowTs,
-      deviceName: myDevice,
-    };
-    addRecord(newRec);
-    const updated = [newRec, ...records];
-    fullSync(updated, setAllRecords);
-  };
+  const handleAddVaccine = (items: Omit<Record, 'id' | 'time' | 'updatedAt'>[]) =>
+    persist(
+      items.map((data) => ({
+        ...data,
+        id: crypto.randomUUID(),
+        time: new Date(data.timestamp).toLocaleString('zh-TW'),
+        deviceName: myDevice,
+      })),
+      'add',
+    );
 
-  const handleMarkVaccineDone = (record: Record, actualDate: number) => {
+  const handleMarkVaccineDone = async (record: Record, actualDate: number) => {
     const updatedRec = { ...record, endTimestamp: actualDate, updatedAt: Date.now() };
-    updateRecord(updatedRec);
+    if (!(await persist([{ ...updatedRec, deviceName: myDevice }]))) return false;
     haptic();
-    const updated = records.map(r => r.id === record.id ? updatedRec : r);
-    fullSync(updated, setAllRecords);
     showToast(`${record.subType} ${record.label} 已施打 ✅`);
+    return true;
   };
 
-  const handleEditVaccine = (record: Record, newEndTimestamp: number, newNote: string, newSubType: string, newLabel: string, newAmount?: number) => {
-    const updatedRec = { ...record, endTimestamp: newEndTimestamp, note: newNote, subType: newSubType, label: newLabel, amount: newAmount, updatedAt: Date.now() };
-    updateRecord(updatedRec);
+  const handleEditVaccine = async (
+    record: Record,
+    newEndTimestamp: number,
+    newNote: string,
+    newSubType: string,
+    newLabel: string,
+    newAmount?: number,
+  ) => {
+    const updatedRec = {
+      ...record,
+      endTimestamp: newEndTimestamp,
+      note: newNote,
+      subType: newSubType,
+      label: newLabel,
+      amount: newAmount,
+      updatedAt: Date.now(),
+    };
+    if (!(await persist([{ ...updatedRec, deviceName: myDevice }]))) return false;
     haptic();
-    const updated = records.map(r => r.id === record.id ? updatedRec : r);
-    fullSync(updated, setAllRecords);
     showToast(`${record.subType} ${record.label} 已更新 ✅`);
+    return true;
   };
 
-  const handleEditPendingVaccine = (record: Record, newTimestamp: number, newNote: string, newSubType: string, newLabel: string) => {
-    const updatedRec = { ...record, timestamp: newTimestamp, note: newNote, subType: newSubType, label: newLabel, updatedAt: Date.now() };
-    updateRecord(updatedRec);
+  const handleEditPendingVaccine = async (
+    record: Record,
+    newTimestamp: number,
+    newNote: string,
+    newSubType: string,
+    newLabel: string,
+  ) => {
+    const updatedRec = {
+      ...record,
+      timestamp: newTimestamp,
+      note: newNote,
+      subType: newSubType,
+      label: newLabel,
+      updatedAt: Date.now(),
+    };
+    if (!(await persist([{ ...updatedRec, deviceName: myDevice }]))) return false;
     haptic();
-    const updated = records.map(r => r.id === record.id ? updatedRec : r);
-    fullSync(updated, setAllRecords);
     showToast(`${record.subType} ${record.label} 預約已更新 ✅`);
+    return true;
   };
 
-  const handleUpdateIngredients = (label: string, newIngredients: string[]) => {
+  const handleUpdateIngredients = async (label: string, newIngredients: string[]) => {
     const now = Date.now();
-    const updatedRecords = records.map(r =>
+    const updatedRecords = records.map((r) =>
       r.type === 'babyfood' && !r.isDeleted && r.label === label
         ? { ...r, ingredients: newIngredients, updatedAt: now }
-        : r
+        : r,
     );
-    updatedRecords
-      .filter(r => r.type === 'babyfood' && !r.isDeleted && r.label === label)
-      .forEach(r => updateRecord(r));
-    fullSync(updatedRecords, setAllRecords);
+    return persist(updatedRecords.filter((r, i) => r !== records[i]));
   };
 
-  const handleRenameFood = (oldLabel: string, newLabel: string) => {
-    if (oldLabel === newLabel) return;
+  const handleRenameFood = async (oldLabel: string, newLabel: string) => {
+    if (oldLabel === newLabel) return true;
     const now = Date.now();
-    const updatedRecords = records.map(r =>
-      r.type === 'babyfood' && !r.isDeleted && r.label === oldLabel
-        ? { ...r, label: newLabel, updatedAt: now }
-        : r
+    const updatedRecords = records.map((r) =>
+      r.type === 'babyfood' && !r.isDeleted && r.label === oldLabel ? { ...r, label: newLabel, updatedAt: now } : r,
     );
-    updatedRecords
-      .filter(r => r.type === 'babyfood' && !r.isDeleted && r.label === newLabel)
-      .forEach(r => updateRecord(r));
-    fullSync(updatedRecords, setAllRecords);
+    if (!(await persist(updatedRecords.filter((r, i) => r !== records[i])))) return false;
+
     showToast('名稱已更新 ✅');
+    return true;
   };
 
   const handlePullRefresh = useCallback(() => {
     if (isPulling || !isConnected) return;
     setIsPulling(true);
-    fullSync(recordsRef.current, setAllRecords, { silent: true });
+    fullSync(true);
     setTimeout(() => setIsPulling(false), 1500);
-  }, [isPulling, isConnected, fullSync, setAllRecords]);
-
-  const handleExportCSVLocal = () => {
-    const now = new Date();
-    const dateStr = now
-      .toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' })
-      .replace(/\//g, '');
-    const timeStr = now
-      .toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' })
-      .replace(/:/g, '');
-    const fileName = `baby_records_${dateStr}_${timeStr}.csv`;
-
-    let csv = '\uFEFFID,時間,類別,奶種,數值,狀態,體重,身高,開始時間戳,結束時間戳,備註,最後修改時間戳\n';
-    records.forEach((r) => {
-      csv += `"${r.id}","${r.time}","${r.type}","${r.milkType || ''}","${r.amount || ''}","${r.isDeleted ? 'deleted' : ''}","${
-        r.weight || ''
-      }","${r.height || ''}","${r.timestamp}","${r.endTimestamp || ''}","${r.note || ''}","${r.updatedAt || ''}"\n`;
-    });
-
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;' }));
-    link.download = fileName;
-    link.click();
-    showToast(`已匯出 ${fileName} 📥`);
-  };
-
-  const handleImportCSVLocal = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const rd = new FileReader();
-    rd.onload = (ev) => {
-      try {
-        const text = ev.target?.result as string;
-        if (!text) return;
-        const lines = text
-          .split('\n')
-          .filter((l) => l.trim() !== '')
-          .slice(1);
-        let count = 0;
-        const validTypes = new Set(['feeding', 'sleep', 'growth']);
-        const newRecs = [...records];
-        lines.forEach((l) => {
-          try {
-            const c = parseCSVLine(l.trim());
-            if (c.length < 11) return;
-            const ts = Number(c[8]);
-            const recordType = c[2] as RecordType;
-            if (!validTypes.has(recordType) || isNaN(ts) || newRecs.some((rr) => rr.timestamp === ts)) return;
-            newRecs.push({
-              id: c[0] || crypto.randomUUID(),
-              time: c[1],
-              timestamp: ts,
-              type: recordType,
-              milkType: (c[3] === 'formula' || c[3] === 'breast') ? c[3] : undefined,
-              amount: c[4] ? Number(c[4]) : undefined,
-              weight: c[6] ? Number(c[6]) : undefined,
-              height: c[7] ? Number(c[7]) : undefined,
-              endTimestamp: c[9] ? Number(c[9]) : undefined,
-              note: c[10],
-              updatedAt: c[11] ? Number(c[11]) : Date.now(),
-            });
-            count++;
-          } catch { /* skip malformed line */ }
-        });
-        if (count > 0) {
-          setAllRecords(newRecs);
-          showToast(`成功匯入 ${count} 筆資料 📥`);
-        } else {
-          showToast('未找到可匯入的資料');
-        }
-      } catch {
-        showToast('匯入失敗，CSV 格式錯誤 ❌');
-      }
-    };
-    rd.readAsText(f);
-    e.target.value = '';
-  };
+  }, [isPulling, isConnected, fullSync]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -501,7 +471,7 @@ function App() {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         ctx?.drawImage(img, 0, 0, w, h);
-        if (babyInfo) setBabyInfo({ ...babyInfo, avatar: canvas.toDataURL('image/jpeg', 0.7) });
+        if (!babyInfo || !setBabyInfo({ ...babyInfo, avatar: canvas.toDataURL('image/jpeg', 0.7) })) return;
         showToast('頭像更換成功 📸');
       };
       img.src = ev.target?.result as string;
@@ -511,32 +481,45 @@ function App() {
 
   const isTodaySearch = searchDate === new Date().toLocaleDateString('en-CA');
 
-
   const [setupName, setSetupName] = useState('');
   const [setupBirthday, setSetupBirthday] = useState('');
 
+  if (failed)
+    return (
+      <main role="alert" className="panel">
+        無法讀取本機資料，請勿清除瀏覽資料。
+        <button className="secondary" onClick={() => location.reload()}>
+          重新載入
+        </button>
+      </main>
+    );
   if (!babyInfo) {
     return (
       <div className="min-h-screen bg-indigo-50 dark:bg-slate-900 flex items-center justify-center p-6 text-center">
-        <div className="max-w-md w-full bg-white dark:bg-slate-800 rounded-3xl shadow-2xl p-10 space-y-8 border-b-8 border-indigo-100 dark:border-indigo-900">
-          <h2 className="text-4xl text-indigo-600">育兒助手</h2>
+        <div className="max-w-md w-full bg-white dark:bg-slate-800 rounded-3xl shadow-2xl p-8 space-y-8 border border-slate-200 dark:border-slate-700">
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-white">育兒助手</h1>
+          {profileError && <p role="alert">{profileError}</p>}
           <div className="space-y-5 text-left">
             <input
               type="text"
               value={setupName}
-              onChange={e => setSetupName(e.target.value)}
+              onChange={(e) => setSetupName(e.target.value)}
               className="w-full p-5 bg-slate-50 dark:bg-slate-700 dark:text-slate-200 border-none rounded-2xl outline-none focus:ring-4 focus:ring-indigo-500/10"
+              aria-label="寶寶名字"
               placeholder="請輸入名字"
             />
             <input
               type="date"
+              aria-label="出生日期"
               value={setupBirthday}
-              onChange={e => setSetupBirthday(e.target.value)}
+              onChange={(e) => setSetupBirthday(e.target.value)}
               className="w-full p-5 bg-slate-50 dark:bg-slate-700 dark:text-slate-200 border-none rounded-2xl outline-none focus:ring-4 focus:ring-indigo-500/10"
             />
           </div>
           <button
-            onClick={() => { if (setupName && setupBirthday) setBabyInfo({ name: setupName, birthday: setupBirthday }); }}
+            onClick={() => {
+              if (setupName && setupBirthday) setBabyInfo({ name: setupName, birthday: setupBirthday });
+            }}
             className="w-full bg-indigo-600 text-white py-6 rounded-3xl shadow-xl active:scale-95 transition-all text-xl"
           >
             開始使用
@@ -560,13 +543,24 @@ function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-900 pb-32 text-slate-800 dark:text-slate-200 transition-colors duration-300">
+      {profileError && (
+        <p role="alert" className="panel">
+          {profileError}
+        </p>
+      )}
       {toast && (
-        <div role="status" className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[100] animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div
+          role="status"
+          className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[300] w-max max-w-[94vw] animate-in fade-in slide-in-from-bottom-4 duration-300"
+        >
           <div className="bg-slate-900/95 backdrop-blur-md text-white px-6 py-3.5 rounded-full shadow-2xl text-[11px] border border-white/10 uppercase flex items-center gap-3">
             <span>{toast.msg}</span>
             {toast.undo && (
               <button
-                onClick={() => { toast.undo?.(); setToast(null); }}
+                onClick={() => {
+                  toast.undo?.();
+                  setToast(null);
+                }}
                 className="text-indigo-300 underline underline-offset-2 active:text-white transition-colors"
               >
                 復原
@@ -576,11 +570,11 @@ function App() {
         </div>
       )}
       <header className="bg-white/90 dark:bg-slate-800/90 backdrop-blur-2xl sticky top-0 z-50 border-b border-slate-100 dark:border-slate-700 shadow-sm pt-[env(safe-area-inset-top)]">
-        <div className="max-w-md mx-auto px-6 py-6 flex justify-between items-center">
-          <div className="flex items-center gap-4 text-left">
-            <div className="w-16 h-16 rounded-2xl bg-indigo-50 border-4 border-white shadow-lg overflow-hidden flex-shrink-0 flex items-center justify-center active:scale-95 transition-transform">
+        <div className="app-width py-3 flex justify-between items-center">
+          <div className="flex items-center gap-2 text-left min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 border-4 border-white shadow-lg overflow-hidden flex-shrink-0 flex items-center justify-center active:scale-95 transition-transform">
               {babyInfo.avatar ? (
-                <img src={babyInfo.avatar} className="w-full h-full object-cover" />
+                <img alt="" src={babyInfo.avatar} className="w-full h-full object-cover" />
               ) : (
                 <span className="text-3xl">👶</span>
               )}
@@ -593,9 +587,7 @@ function App() {
                 <span className="bg-indigo-600 text-white px-2.5 py-1 rounded-lg text-xs shadow-md font-semibold">
                   {babyAge.text}
                 </span>
-                <span className="text-xs text-slate-400 uppercase tracking-widest">
-                  第 {babyAge.days} 天
-                </span>
+                <span className="text-xs text-slate-400 uppercase tracking-widest">第 {babyAge.days} 天</span>
               </div>
             </div>
           </div>
@@ -603,17 +595,25 @@ function App() {
             <button
               onClick={() => setDarkMode(!darkMode)}
               aria-label="切換深色模式"
-              className="bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 w-9 h-9 rounded-2xl flex items-center justify-center text-sm shadow-xl active:scale-90 transition-all"
+              className="bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 w-11 h-11 rounded-2xl flex items-center justify-center text-sm shadow-xl active:scale-90 transition-all"
             >
-              {darkMode ? '☀️' : '🌙'}
+              {darkMode ? <Sun size={20} /> : <Moon size={20} />}
             </button>
-            <SyncStatus isSyncing={isSyncing} syncError={syncError} />
+            <SyncStatus
+              connected={isConnected}
+              offline={offline}
+              busy={isSyncing}
+              error={syncError}
+              last={lastSync}
+              pending={pending}
+              onClick={() => setCurrentTab('settings')}
+            />
           </div>
         </div>
       </header>
 
       <main
-        className="max-w-md mx-auto px-6 pt-8 space-y-7"
+        className={currentTab === 'home' ? 'app-width pt-4' : 'mx-auto max-w-xl px-4 pt-4'}
         onTouchStart={(e) => {
           const scrollTop = document.documentElement.scrollTop || document.body.scrollTop;
           // 只有已經在最頂端才算下拉手勢，否則這是普通捲動
@@ -641,10 +641,7 @@ function App() {
             className="flex justify-center items-end overflow-hidden"
             style={{ height: isPulling ? 44 : Math.min(pullDistance * 0.5, 56) }}
           >
-            <div
-              className="pb-2"
-              style={{ opacity: isPulling ? 1 : Math.min(1, pullDistance / PULL_THRESHOLD) }}
-            >
+            <div className="pb-2" style={{ opacity: isPulling ? 1 : Math.min(1, pullDistance / PULL_THRESHOLD) }}>
               {isPulling ? (
                 <div className="w-6 h-6 border-3 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
               ) : (
@@ -665,181 +662,277 @@ function App() {
             <div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
             <p className="text-xs text-slate-400 uppercase tracking-widest">載入中...</p>
           </div>
-        ) : <>
-        <SleepBanner startTime={activeSleep?.timestamp ?? null} onFinish={handleFinishSleep} />
-        <div key={currentTab} className="animate-in fade-in duration-300">
-
-        {currentTab === 'home' && (
+        ) : (
           <>
-            {showSyncGuide && !isConnected && (
-              <SyncGuide
-                onGoToSettings={() => { setCurrentTab('settings'); setShowSyncGuide(false); }}
-                onDismiss={() => { setShowSyncGuide(false); localStorage.setItem('sync-guide-dismissed', '1'); }}
-              />
-            )}
+            <SleepBanner startTime={activeSleep?.timestamp ?? null} onFinish={handleFinishSleep} />
+            <div key={currentTab} className="animate-in fade-in duration-300">
+              {currentTab === 'home' && (
+                <>
+                  <div className="home-layout">
+                    <div className="home-stack">
+                      <FeedCountdown
+                        records={records}
+                        feedIntervalMs={(babyInfo.feedIntervalHours || 4) * 3600000}
+                        quietHourStart={babyInfo.quietHourStart}
+                        quietHourEnd={babyInfo.quietHourEnd}
+                        quietHourDisabled={babyInfo.quietHourDisabled}
+                      />
 
-            <FeedCountdown records={records} feedIntervalMs={(babyInfo.feedIntervalHours || 4) * 3600000} quietHourStart={babyInfo.quietHourStart} quietHourEnd={babyInfo.quietHourEnd} quietHourDisabled={babyInfo.quietHourDisabled} />
+                      <QuickRecord
+                        records={records}
+                        sleep={!!activeSleep}
+                        feed={(last) => {
+                          if (!last?.amount) {
+                            setFormDefaultType('feeding');
+                            setShowForm(true);
+                            return;
+                          }
+                          void handleSaveRecord({
+                            type: 'feeding',
+                            amount: last.amount,
+                            milkType: last.milkType || 'formula',
+                            note: '',
+                            recordTime: new Date().toISOString(),
+                          });
+                        }}
+                        toggle={() => (activeSleep ? handleFinishSleep() : handleStartSleep(new Date().toISOString()))}
+                        food={() => {
+                          setFormDefaultType('babyfood');
+                          setShowForm(true);
+                        }}
+                      />
+                      <Handoff records={records} />
+                      {showSyncGuide && !isConnected && (
+                        <div className="sync-guide">
+                          <button onClick={() => setCurrentTab('settings')}>設定家庭同步</button>
+                          <button
+                            aria-label="關閉同步提示"
+                            onClick={() => {
+                              setShowSyncGuide(false);
+                              localStorage.setItem('sync-guide-dismissed', '1');
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="home-stack">
+                      <SummaryCards
+                        searchDate={searchDate}
+                        setSearchDate={setSearchDate}
+                        isTodaySearch={isTodaySearch}
+                        stats={stats}
+                        dailySolidFoodGrams={stats.dailySolidFoodGrams}
+                        dailyMedCount={stats.dailyMedRecords.length}
+                        dailyMedRecords={stats.dailyMedRecords}
+                      />
 
-            <SummaryCards
-              searchDate={searchDate}
-              setSearchDate={setSearchDate}
-              isTodaySearch={isTodaySearch}
-              stats={stats}
-              dailySolidFoodGrams={stats.dailySolidFoodGrams}
-              dailyMedCount={stats.dailyMedRecords.length}
-              dailyMedRecords={stats.dailyMedRecords}
-            />
+                      <RecordList
+                        records={records}
+                        searchDate={searchDate}
+                        filter={filter}
+                        setFilter={setFilter}
+                        onEdit={(r) => {
+                          editVersion.current = r.updatedAt;
+                          setIsEditing(r.id);
+                          setShowForm(true);
+                        }}
+                        onDelete={handleDeleteRecord}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
-            <RecordList
-              records={records}
-              searchDate={searchDate}
-              filter={filter}
-              setFilter={setFilter}
-              onEdit={(r) => {
-                setIsEditing(r.id);
-                setShowForm(true);
-              }}
-              onDelete={handleDeleteRecord}
-            />
+              {currentTab === 'stats' && (
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-20">
+                      <div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+                    </div>
+                  }
+                >
+                  <StatsTab records={records} />
+                </Suspense>
+              )}
+
+              {currentTab === 'settings' && (
+                <SettingsPanel
+                  babyInfo={babyInfo}
+                  setBabyInfo={setBabyInfo}
+                  backupPanel={
+                    <BackupPanel
+                      info={babyInfo}
+                      records={records}
+                      dark={darkMode}
+                      restore={async (data) => {
+                        if (data.records.length && !(await persist(data.records, 'import'))) return false;
+                        if (data.baby && !setBabyInfo({ ...babyInfo, ...data.baby })) return false;
+                        if (data.dark !== undefined) setDarkMode(data.dark);
+                        showToast('已還原 ' + data.records.length + ' 筆紀錄');
+                        return true;
+                      }}
+                    />
+                  }
+                  clearRecords={() =>
+                    void persist(
+                      records
+                        .filter((r) => !r.isDeleted)
+                        .map((r) => ({ ...r, isDeleted: true, updatedAt: Date.now() })),
+                    )
+                  }
+                  isConnected={isConnected}
+                  isSyncing={isSyncing}
+                  syncError={syncError}
+                  onFullSync={() => fullSync()}
+                  onForceFullSync={forceFullSync}
+                  status={
+                    offline
+                      ? '離線'
+                      : syncError ||
+                        (isSyncing
+                          ? '同步中'
+                          : pending
+                            ? '待上傳 ' + pending + ' 筆'
+                            : lastSync
+                              ? '已同步'
+                              : '尚未同步')
+                  }
+                  onImageUpload={handleImageUpload}
+                />
+              )}
+
+              {currentTab === 'records' && babyInfo && (
+                <RecordsPage
+                  records={records}
+                  babyInfo={babyInfo}
+                  isConnected={isConnected}
+                  onUpdateIngredients={handleUpdateIngredients}
+                  onRenameFood={handleRenameFood}
+                  onAddVaccine={handleAddVaccine}
+                  onMarkVaccineDone={handleMarkVaccineDone}
+                  onEditVaccine={handleEditVaccine}
+                  onEditPendingVaccine={handleEditPendingVaccine}
+                  onDeleteVaccine={handleDeleteRecord}
+                  onFormulaAdd={(data) => {
+                    const nowTs = Date.now();
+                    const newRec = {
+                      ...data,
+                      id: crypto.randomUUID(),
+                      time: new Date(data.timestamp).toLocaleString('zh-TW'),
+                      updatedAt: nowTs,
+                      deviceName: myDevice,
+                    };
+                    return persist([newRec], 'add');
+                  }}
+                  onFormulaUpdate={async (record) => {
+                    const ok = await persist([{ ...record, deviceName: myDevice, updatedAt: Date.now() }]);
+                    if (ok) showToast('已儲存修改');
+                    return ok;
+                  }}
+                  onFormulaDelete={handleDeleteRecord}
+                />
+              )}
+            </div>
           </>
         )}
-
-        {currentTab === 'stats' && (
-          <Suspense fallback={<div className="flex justify-center py-20"><div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" /></div>}>
-            <StatsTab records={records} />
-          </Suspense>
-        )}
-
-        {currentTab === 'settings' && (
-          <SettingsPanel
-            babyInfo={babyInfo}
-            setBabyInfo={setBabyInfo}
-            records={records}
-            setRecords={setAllRecords}
-            isConnected={isConnected}
-            isSyncing={isSyncing}
-            syncError={syncError}
-            onFullSync={() => fullSync(records, setAllRecords)}
-            onForceFullSync={() => forceFullSync(records, setAllRecords)}
-            handleExportCSV={handleExportCSVLocal}
-            handleImportCSV={handleImportCSVLocal}
-            onImageUpload={handleImageUpload}
-          />
-        )}
-
-        {currentTab === 'records' && babyInfo && (
-          <RecordsPage
-            records={records}
-            babyInfo={babyInfo}
-            isConnected={isConnected}
-            onUpdateIngredients={handleUpdateIngredients}
-            onRenameFood={handleRenameFood}
-            onAddVaccine={handleAddVaccine}
-            onMarkVaccineDone={handleMarkVaccineDone}
-            onEditVaccine={handleEditVaccine}
-            onEditPendingVaccine={handleEditPendingVaccine}
-            onDeleteVaccine={handleDeleteRecord}
-            onFormulaAdd={(data) => {
-              const nowTs = Date.now();
-              const newRec = {
-                ...data,
-                id: crypto.randomUUID(),
-                time: new Date(data.timestamp).toLocaleString('zh-TW'),
-                updatedAt: nowTs,
-                deviceName: myDevice,
-              };
-              addRecord(newRec);
-              fullSync([newRec, ...records], setAllRecords);
-            }}
-            onFormulaUpdate={(record) => {
-              updateRecord(record);
-              const updated = records.map(r => r.id === record.id ? record : r);
-              fullSync(updated, setAllRecords);
-              showToast('修改成功 ✅');
-            }}
-            onFormulaDelete={handleDeleteRecord}
-          />
-        )}
-
-        </div>
-        </>}
       </main>
 
-      <nav aria-label="主選單" className="fixed bottom-0 w-full bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl border-t border-slate-100 dark:border-slate-700 px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 z-50 shadow-[0_-10px_25px_-5px_rgba(0,0,0,0.05)]">
+      <nav
+        aria-label="主選單"
+        className="fixed bottom-0 w-full bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl border-t border-slate-100 dark:border-slate-700 px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 z-50 shadow-[0_-10px_25px_-5px_rgba(0,0,0,0.05)]"
+      >
         <div className="max-w-md mx-auto flex justify-between items-center relative">
-          {/* 左側 2 個 Tabs */}
           {[
-            { id: 'home', icon: '📝', label: '日常' },
-            { id: 'stats', icon: '📈', label: '統計' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setCurrentTab(tab.id as TabType)}
-              aria-current={currentTab === tab.id ? 'page' : undefined}
-              className={`flex-1 flex flex-col items-center gap-1 transition-all duration-500 ${
-                currentTab === tab.id ? 'text-indigo-600' : 'text-slate-400 dark:text-slate-500'
-              }`}
-            >
-              <span className={`text-xl transition-all duration-500 ${currentTab === tab.id ? '' : 'grayscale opacity-50 scale-90'}`}>{tab.icon}</span>
-              {/* 文字一直顯示：emoji 辨識度不夠，而且 opacity-0 的字螢幕閱讀器還是會念 */}
-              <span className={`text-[10px] transition-all duration-500 ${currentTab === tab.id ? 'font-semibold' : 'opacity-70'}`}>{tab.label}</span>
-            </button>
-          ))}
-
-          <div className="flex justify-center -mt-10">
-            <button
-              aria-label="新增紀錄"
-              onClick={() => { setIsEditing(null); setFormDefaultType(lastType); setShowForm(true); }}
-              className="w-14 h-14 bg-slate-900 dark:bg-indigo-600 text-white rounded-full flex items-center justify-center text-2xl shadow-2xl active:scale-90 transition-all border-4 border-white dark:border-slate-800"
-            >
-              ＋
-            </button>
-          </div>
-
-          {[
-            { id: 'records', icon: '📒', label: '紀錄' },
-            { id: 'settings', icon: '⚙️', label: '設定' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setCurrentTab(tab.id as TabType)}
-              aria-current={currentTab === tab.id ? 'page' : undefined}
-              className={`flex-1 flex flex-col items-center gap-1 transition-all duration-500 ${
-                currentTab === tab.id ? 'text-indigo-600' : 'text-slate-400 dark:text-slate-500'
-              }`}
-            >
-              <span className={`text-xl transition-all duration-500 ${currentTab === tab.id ? '' : 'grayscale opacity-50 scale-90'}`}>{tab.icon}</span>
-              {/* 文字一直顯示：emoji 辨識度不夠，而且 opacity-0 的字螢幕閱讀器還是會念 */}
-              <span className={`text-[10px] transition-all duration-500 ${currentTab === tab.id ? 'font-semibold' : 'opacity-70'}`}>{tab.label}</span>
-            </button>
-          ))}
+            { id: 'home', label: '首頁', Icon: House },
+            { id: 'stats', label: '統計', Icon: ChartColumn },
+            { id: 'add', label: '新增紀錄', Icon: Plus },
+            { id: 'records', label: '管理', Icon: BookOpen },
+            { id: 'settings', label: '設定', Icon: Settings },
+          ].map(({ id, label, Icon }) =>
+            id === 'add' ? (
+              <button
+                key={id}
+                className="add-main"
+                aria-label={label}
+                disabled={busy || isLoading}
+                onClick={() => {
+                  setIsEditing(null);
+                  setFormDefaultType(lastType);
+                  setShowForm(true);
+                }}
+              >
+                <Icon size={26} />
+              </button>
+            ) : (
+              <button
+                key={id}
+                aria-current={currentTab === id ? 'page' : undefined}
+                onClick={() => {
+                  setCurrentTab(id as TabType);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <Icon size={21} />
+                {label}
+              </button>
+            ),
+          )}
         </div>
       </nav>
 
       {/* 全域表單抽屜 */}
-      <BottomSheet
-        isOpen={showForm}
-        onClose={() => { setShowForm(false); setIsEditing(null); setFormDefaultType(undefined); }}
-        title={isEditing ? "修改紀錄" : "新增育兒紀錄"}
-      >
-        <RecordForm
-          key={isEditing ?? `new-${formDefaultType ?? ''}`}
-          isEditing={isEditing}
-          records={records}
-          onSave={handleSaveRecord}
-          onCancel={() => { setShowForm(false); setIsEditing(null); setFormDefaultType(undefined); }}
-          activeSleep={activeSleep}
-          onStartSleep={handleStartSleep}
-          solidFoodLabels={solidFoodLabels}
-          medicationLabels={medicationLabels}
-          defaultType={formDefaultType}
-        />
+      <BottomSheet isOpen={showForm} onClose={closeForm} title={isEditing ? '修改紀錄' : '新增育兒紀錄'}>
+        <div
+          onChangeCapture={() => {
+            dirty.current = true;
+          }}
+          onClickCapture={(e) => {
+            if ((e.target as HTMLElement).closest('button[type="button"]')) dirty.current = true;
+          }}
+        >
+          <RecordForm
+            key={isEditing ?? `new-${formDefaultType ?? ''}`}
+            isEditing={isEditing}
+            records={records}
+            onSave={handleSaveRecord}
+            onCancel={closeForm}
+            activeSleep={activeSleep}
+            onStartSleep={handleStartSleep}
+            solidFoodLabels={solidFoodLabels}
+            medicationLabels={medicationLabels}
+            defaultType={formDefaultType}
+            busy={busy}
+          />
+        </div>
       </BottomSheet>
 
       <ConfirmDialog
+        isOpen={!!duplicate}
+        title="可能有重複紀錄"
+        message={
+          duplicate
+            ? (duplicate.row.deviceName || '未命名裝置') +
+              ' 於 ' +
+              new Date(duplicate.row.timestamp).toLocaleString('zh-TW') +
+              ' 已有相同類型與數值的紀錄。' +
+              (duplicate.row.type === 'feeding' ? duplicate.row.amount + ' ml。' : '') +
+              '仍要新增嗎？'
+            : ''
+        }
+        confirmLabel="仍要新增"
+        cancelLabel="返回檢查"
+        onCancel={() => setDuplicate(undefined)}
+        onConfirm={() => {
+          setDuplicate(undefined);
+          duplicate?.proceed();
+        }}
+      />
+      <ConfirmDialog
         isOpen={deleteTarget !== null}
         title="刪除紀錄"
-        message="確定要刪除這筆紀錄嗎？此操作無法復原。"
+        message="確定要刪除這筆紀錄嗎？刪除後可在提示消失前復原。"
         confirmLabel="刪除"
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}

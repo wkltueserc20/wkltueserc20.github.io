@@ -1,10 +1,7 @@
-export function debounce<T extends (...args: any[]) => any>(func: T, wait: number) {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
-  return function (this: any, ...args: Parameters<T>) {
-    const context = this;
-    if (timeout) clearTimeout(timeout);
-    timeout = setTimeout(() => {
-      func.apply(context, args);
-    }, wait);
+export function debounce<Context, Args extends unknown[]>(func:(this:Context,...args:Args)=>unknown, wait:number) {
+  let timeout:ReturnType<typeof setTimeout>|undefined;
+  return function(this:Context,...args:Args){
+    clearTimeout(timeout);
+    timeout=setTimeout(()=>func.apply(this,args),wait);
   };
 }

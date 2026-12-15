@@ -36,9 +36,9 @@ export const RecordList: React.FC<RecordListProps> = ({
   return (
     <div className="space-y-4">
       <div className="space-y-2 px-1">
-        <h3 className="text-xs text-slate-400 uppercase tracking-widest font-semibold">紀錄清單</h3>
+        <h2 className="list-heading font-semibold">紀錄清單</h2>
         <div className="relative">
-        <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar pr-6">
+        <div className="flex flex-wrap gap-1.5 pb-1 filter-list">
           {([
             { value: 'all', label: '全部' },
             { value: 'feeding', label: '🍼 餵奶' },
@@ -49,7 +49,7 @@ export const RecordList: React.FC<RecordListProps> = ({
             { value: 'medication', label: '💊 用藥' },
           ] as { value: 'all' | RecordType; label: string }[]).map(chip => (
             <button
-              key={chip.value}
+              key={chip.value} aria-pressed={filter===chip.value}
               onClick={() => setFilter(chip.value)}
               className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
                 filter === chip.value
@@ -61,7 +61,7 @@ export const RecordList: React.FC<RecordListProps> = ({
             </button>
           ))}
         </div>
-        <div className="absolute right-0 top-0 bottom-1 w-8 bg-gradient-to-l from-[#F8FAFC] dark:from-slate-900 to-transparent pointer-events-none" />
+
         </div>
       </div>
 

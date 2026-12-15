@@ -1,42 +1,42 @@
 import React, { useRef, useState } from 'react';
-import type { BabyInfo, Record } from '../../types';
+import type { BabyInfo } from '../../types';
 import { DebugConsole } from './DebugConsole';
 
 interface SettingsPanelProps {
   babyInfo: BabyInfo;
   setBabyInfo: (info: BabyInfo) => void;
-  records: Record[];
-  setRecords: (records: Record[]) => void;
+  backupPanel: React.ReactNode;
+  status:string;
+  clearRecords:()=>void;
   isConnected: boolean;
   isSyncing?: boolean;
   syncError?: string | null;
   onFullSync?: () => void;
   onForceFullSync?: () => void;
-  handleExportCSV: () => void;
-  handleImportCSV: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onImageUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
-  babyInfo, setBabyInfo, records, setRecords,
+  babyInfo, setBabyInfo, backupPanel, status, clearRecords,
   isConnected, isSyncing, syncError, onFullSync, onForceFullSync,
-  handleExportCSV, handleImportCSV, onImageUpload,
+  onImageUpload,
 }) => {
+  const [url,setUrl]=useState(babyInfo.syncUrl||'');
+  const [secret,setSecret]=useState(babyInfo.syncSecret||'');
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const csvInputRef = useRef<HTMLInputElement>(null);
+
   const [showDebug, setShowDebug] = useState(false);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearAllData = () => {
-    if (window.confirm('確定要清空所有紀錄嗎？')) setRecords([]);
+    if(window.confirm('所有紀錄將標記為刪除，並同步到其他裝置。請先備份。') && window.prompt('輸入「清除」確認刪除所有紀錄')==='清除')clearRecords();
   };
   const resetBabyInfo = () => {
-    if (window.confirm('確定要重設寶寶資訊嗎？')) { localStorage.clear(); window.location.reload(); }
+    if (window.confirm('只重設寶寶資料與同步設定，既有紀錄將保留。確定繼續嗎？')) { localStorage.removeItem('baby-info'); window.location.reload(); }
   };
 
   const inputCls = "w-full p-4 bg-slate-50 dark:bg-slate-700 dark:text-slate-200 rounded-xl outline-none text-sm border border-slate-100 dark:border-slate-600";
   const cardCls = "bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-sm border border-slate-100 dark:border-slate-700 space-y-4";
-  const actionBtnCls = "w-full flex items-center justify-between p-5 bg-slate-50 dark:bg-slate-700 rounded-2xl border border-slate-100 dark:border-slate-600 active:scale-[0.98] transition-all";
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -45,12 +45,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div className="relative inline-block mb-4">
           <div className="w-24 h-24 rounded-2xl bg-indigo-50 border-4 border-white shadow-xl overflow-hidden mx-auto transition-transform active:scale-95">
             {babyInfo.avatar ? (
-              <img src={babyInfo.avatar} className="w-full h-full object-cover" />
+              <img alt="" src={babyInfo.avatar} className="w-full h-full object-cover" />
             ) : (
               <div className="text-5xl mt-4">👶</div>
             )}
           </div>
-          <button onClick={() => fileInputRef.current?.click()} className="absolute -bottom-2 -right-2 bg-indigo-600 text-white p-2.5 rounded-xl shadow-xl border-4 border-white active:scale-90 transition-all">
+          <button aria-label="更換頭像" onClick={() => fileInputRef.current?.click()} className="absolute -bottom-2 -right-2 bg-indigo-600 text-white p-2.5 rounded-xl shadow-xl border-4 border-white active:scale-90 transition-all">
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
               <path d="M4 5a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-1.586a1 1 0 01-.707-.293l-1.121-1.121A2 2 0 0011.172 3H8.828a2 2 0 00-1.414.586L6.293 4.707A1 1 0 015.586 5H4zm6 9a3 3 0 100-6 3 3 0 000 6z" />
             </svg>
@@ -64,22 +64,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {/* Sync Settings */}
       <div className={cardCls}>
         <h3 className="text-xs text-slate-400 uppercase tracking-widest px-1 font-semibold">雲端同步設定</h3>
-        <input type="text" value={babyInfo.syncUrl || ''} onChange={(e) => setBabyInfo({ ...babyInfo, syncUrl: e.target.value })} placeholder="同步伺服器 URL" className={inputCls} />
-        <input type="password" value={babyInfo.syncSecret || ''} onChange={(e) => setBabyInfo({ ...babyInfo, syncSecret: e.target.value })} placeholder="同步密碼" className={inputCls} />
+        <label className="block">同步伺服器 URL<input type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://…" className={inputCls}/></label>
+        <label className="block">同步密碼<input type="password" value={secret} onChange={e=>setSecret(e.target.value)} className={inputCls}/></label>
+        {(url!==(babyInfo.syncUrl||'')||secret!==(babyInfo.syncSecret||''))&&
+          <button className="primary w-full" disabled={!!(url||secret)&&(!/^https:\/\/[^/]+/.test(url)||!secret)} onClick={()=>{
+            if(!url||window.confirm('連線後會將本機紀錄與此伺服器合併，請確認是自己的家庭伺服器。'))setBabyInfo({...babyInfo,syncUrl:url,syncSecret:secret})
+          }}>{url?'儲存並同步':'停用同步'}</button>}
         {isConnected && (
           <div className="space-y-3">
             <div className="flex items-center gap-2 px-1">
               <div className={`w-2 h-2 rounded-full ${syncError ? 'bg-rose-500' : 'bg-emerald-500'}`} />
-              <span className={`text-xs ${syncError ? 'text-rose-500' : 'text-emerald-500'}`}>{syncError ? '同步異常' : '已連線'}</span>
+              <span className={`text-xs ${syncError ? 'text-rose-500' : 'text-emerald-500'}`}>{status}</span>
             </div>
             <button onClick={onFullSync} disabled={isSyncing} className="w-full py-3 bg-white dark:bg-slate-700 border-2 border-indigo-100 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 rounded-xl text-xs uppercase flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 font-semibold">
               <span className={isSyncing ? 'animate-spin' : ''}>🔄</span>
               {isSyncing ? '同步中...' : '立即雙向同步'}
             </button>
-            <button onClick={onForceFullSync} disabled={isSyncing} className="w-full py-3 bg-white dark:bg-slate-700 border-2 border-amber-100 dark:border-amber-800 text-amber-600 dark:text-amber-400 rounded-xl text-xs uppercase flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 font-semibold">
-              ⚡ 強制完整同步（重新拉取全部）
+            <button onClick={onForceFullSync} disabled={isSyncing} className="w-full py-3 bg-white dark:bg-slate-700 border-2 border-amber-100 dark:border-amber-800 text-amber-800 dark:text-amber-400 rounded-xl text-xs uppercase flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50 font-semibold">
+              從雲端重新下載
             </button>
-            <p className="text-xs text-slate-400 text-center">自動同步已啟動</p>
+            <p className="text-xs text-slate-400 text-center">重新下載會保留待上傳紀錄，不會上傳本機資料。</p>
           </div>
         )}
       </div>
@@ -87,15 +91,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       {/* Preferences */}
       <div className={cardCls}>
         <h3 className="text-xs text-slate-400 uppercase tracking-widest px-1 font-semibold">偏好設定</h3>
-        <div className="flex items-center justify-between px-1">
-          <span className="text-sm text-slate-600 dark:text-slate-300">餵奶間隔</span>
-          <div className="flex items-center flex-wrap gap-1.5">
+        <div className="space-y-2">
+          <span className="text-sm text-slate-600 dark:text-slate-300">餵奶間隔（小時）</span>
+          <div className="grid grid-cols-3 gap-2">
             {[2, 2.5, 3, 3.5, 4, 5].map(h => (
-              <button key={h} onClick={() => setBabyInfo({ ...babyInfo, feedIntervalHours: h })}
-                className={`px-2.5 py-1.5 rounded-lg text-xs transition-all font-semibold ${
+              <button key={h} aria-pressed={(babyInfo.feedIntervalHours||4)===h} onClick={() => setBabyInfo({ ...babyInfo, feedIntervalHours: h })}
+                className={`min-h-11 px-2.5 py-1.5 rounded-lg text-sm transition-all font-semibold ${
                   (babyInfo.feedIntervalHours || 4) === h ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-50 dark:bg-slate-700 text-slate-400'
                 }`}
-              >{h}hr</button>
+              >{h}</button>
             ))}
           </div>
         </div>
@@ -105,7 +109,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             {!babyInfo.quietHourDisabled && (
               <>
                 <select
-                  value={babyInfo.quietHourStart ?? 23}
+                  aria-label="靜音開始" value={babyInfo.quietHourStart ?? 23}
                   onChange={e => setBabyInfo({ ...babyInfo, quietHourStart: Number(e.target.value) })}
                   className="bg-slate-50 dark:bg-slate-700 dark:text-slate-200 rounded-lg px-2 py-1 text-xs outline-none border border-slate-100 dark:border-slate-600"
                 >
@@ -115,7 +119,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </select>
                 <span className="text-slate-400">到</span>
                 <select
-                  value={babyInfo.quietHourEnd ?? 1}
+                  aria-label="靜音結束" value={babyInfo.quietHourEnd ?? 1}
                   onChange={e => setBabyInfo({ ...babyInfo, quietHourEnd: Number(e.target.value) })}
                   className="bg-slate-50 dark:bg-slate-700 dark:text-slate-200 rounded-lg px-2 py-1 text-xs outline-none border border-slate-100 dark:border-slate-600"
                 >
@@ -126,7 +130,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </>
             )}
             <button
-              onClick={() => setBabyInfo({ ...babyInfo, quietHourDisabled: !babyInfo.quietHourDisabled })}
+              aria-label="切換靜音時段" onClick={() => setBabyInfo({ ...babyInfo, quietHourDisabled: !babyInfo.quietHourDisabled })}
               className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
                 babyInfo.quietHourDisabled ? 'bg-slate-300 dark:bg-slate-600' : 'bg-indigo-500'
               }`}
@@ -137,18 +141,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </button>
           </div>
         </div>
-        <input type="text" value={babyInfo.deviceName || ''} onChange={(e) => setBabyInfo({ ...babyInfo, deviceName: e.target.value })} placeholder="裝置名稱（例：爸爸的手機）" className={inputCls} />
+        <input type="text" aria-label="裝置名稱" value={babyInfo.deviceName || ''} onChange={(e) => setBabyInfo({ ...babyInfo, deviceName: e.target.value })} placeholder="裝置名稱（例：爸爸的手機）" className={inputCls} />
       </div>
 
       {/* Data Management */}
       <div className={cardCls}>
-        <button onClick={handleExportCSV} className={actionBtnCls}>
-          <span className="text-sm">📥 匯出資料 (CSV)</span>
-          <div className="w-8 h-8 rounded-xl bg-white dark:bg-slate-600 flex items-center justify-center shadow-sm text-xs text-indigo-600 dark:text-indigo-400 font-semibold">{records.length}</div>
-        </button>
-        <button onClick={() => csvInputRef.current?.click()} className={`${actionBtnCls} text-sm text-left`}>📤 匯入歷史資料</button>
-        <input type="file" ref={csvInputRef} onChange={handleImportCSV} accept=".csv" className="hidden" />
-        <button onClick={clearAllData} className="w-full p-5 bg-rose-50 dark:bg-rose-900/20 rounded-2xl border border-rose-100 dark:border-rose-800 text-rose-600 dark:text-rose-400 active:scale-[0.98] text-sm text-left transition-all">
+        {backupPanel}
+        <button onClick={clearAllData} className="w-full p-5 bg-rose-50 dark:bg-rose-900/20 rounded-2xl border border-rose-100 dark:border-rose-800 text-rose-700 dark:text-rose-400 active:scale-[0.98] text-sm text-left transition-all">
           🗑️ 清除所有數據
         </button>
       </div>
@@ -166,9 +165,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <section className="space-y-1.5">
           <h4 className="text-xs bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-lg inline-block font-semibold">☁️ 雲端同步</h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            透過 Cloudflare 雲端實現<b>多設備即時同步</b>。
-            <br />• <b>快速同步：</b> 每次儲存自動同步，延遲不到 1 秒。
-            <br />• <b>多人協作：</b> 家人共用同一組同步密碼即可共享資料。
+            透過 Cloudflare 雲端實現<b>多裝置同步</b>。
+            <br />• <b>快速同步：</b> 儲存後自動上傳，在前景時每分鐘檢查一次。
+            <br />• <b>多人協作：</b> 家人使用相同的伺服器和同步密碼即可共享資料。
           </p>
         </section>
         <section className="space-y-1.5">
@@ -178,7 +177,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </p>
         </section>
         <section className="space-y-1.5">
-          <h4 className="text-xs bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 px-3 py-1.5 rounded-lg inline-block font-semibold">⚙️ 故障排除</h4>
+          <h4 className="text-xs bg-amber-50 dark:bg-amber-900/30 text-amber-800 dark:text-amber-400 px-3 py-1.5 rounded-lg inline-block font-semibold">⚙️ 故障排除</h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             若資料未同步，請嘗試：
             <br />1. 點擊上方 <b>「立即雙向同步」</b> 按鈕。
@@ -198,7 +197,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           onMouseDown={() => { longPressTimer.current = setTimeout(() => setShowDebug(true), 1500); }}
           onMouseUp={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
           onMouseLeave={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); }}
-        >v9.12 (20260401)</p>
+        >v{__APP_VERSION__}</p>
       </div>
 
       {showDebug && <DebugConsole babyInfo={babyInfo} onClose={() => setShowDebug(false)} />}

@@ -1,6 +1,6 @@
-# 👶 育兒助手 (v9.22)
+# 👶 育兒助手 (v10.0.0)
 
-專為父母設計的育兒紀錄 Web App。React 19 + Vite 構建，PWA 離線可用，透過 **Cloudflare Workers + D1** 實現多裝置即時同步。
+專為父母設計的育兒紀錄 Web App。React 19 + Vite 構建，PWA 離線可用，透過 **Cloudflare Workers + D1** 實現多裝置同步。
 
 [![演示](https://img.shields.io/badge/線上版本-wkltueserc20.github.io-6366f1?style=for-the-badge&logo=react)](https://wkltueserc20.github.io)
 
@@ -11,7 +11,7 @@
 ### 日常紀錄
 - **餵奶**：配方奶 / 母奶，記錄毫升數，支援快速新增（預設帶入當下時間）
 - **睡眠**：記錄開始與結束時間，自動計算時長；跨夜覺以起床時間歸屬當日
-- **副食品**：記錄食物名稱、類別、克數；歷史名稱 autocomplete 快速填入，選擇舊名稱時「上次食材」一鍵套用；「紀錄」頁副食品統計分頁可依名稱分組檢視，支援修改食物名稱（重名時顯示合併警告）；長按展開歷史明細；可標記每道食物的個別食材，統計頁頂部顯示已嘗試食材種類總數；已連線時顯示下拉同步提示
+- **副食品**：記錄食物名稱、類別、克數；歷史名稱 autocomplete 快速填入，選擇舊名稱時「上次食材」一鍵套用；「管理」頁副食品統計分頁可依名稱分組檢視，支援修改食物名稱（重名時顯示合併警告）；長按展開歷史明細；可標記每道食物的個別食材，統計頁頂部顯示已嘗試食材種類總數；已連線時顯示下拉同步提示
 - **體溫**：記錄數值，> 37.5°C 自動顯示警示
 - **成長**：記錄身高、體重
 - **用藥**：記錄藥名、劑量、單位；歷史藥名 autocomplete
@@ -52,7 +52,7 @@
 App (IndexedDB / Dexie)
         │
         │  POST /api/sync
-        │  { syncSecret, lastSyncAt, changes[] }
+        │  { syncSecret, revision, lastSyncAt, changes[] }
         ▼
 Cloudflare Worker
         │
@@ -60,19 +60,31 @@ Cloudflare Worker
    Cloudflare D1 (SQLite)
 ```
 
-- **同步方式**：增量同步，只傳送 `lastSyncAt` 之後有變動的紀錄
+- **同步方式**：首次與指定伺服器合併全部紀錄，之後由本機待傳佇列上傳，依 D1 版本號下載變更。前景每分鐘檢查，回到前景或恢復連線時同步。
 - **衝突解決**：LWW (Last Write Wins)，以 `updatedAt` 時間戳決定勝負
 - **驗證**：`syncSecret` 共享密鑰
 - **設定**：在 App 設定頁填入 Cloudflare Worker URL 與 syncSecret 即可
 
 ---
 
+## v10 備份與升級
+
+- 在「設定」匯出 JSON，包含寶寶、偏好、頭像、九種紀錄及刪除標記。檔案未加密，請妥善保管。同步網址、密碼與裝置名稱不隨檔案移轉。
+- 換機先建立基本資料，再到「設定」匯入並核對筆數。可選擇套用備份中的寶寶資料。匯入依 ID 保留較新版本，不會移除其他紀錄，也不會將舊備份覆蓋較新的刪除標記。舊版 CSV 未包含的欄位無法從檔案還原。
+- 「從雲端重新下載」只取回資料並保留待上傳的變更。一般雙向同步會上傳本機待傳紀錄。多裝置同時編輯同一筆仍按裝置修改時間合併，請開啟系統自動校時。
+- 上線順序建議先備份 D1 並在測試資料庫執行 `worker/schema.sql`，確認既有 records 欄位齊全、sync_versions 已涵蓋現有 ID，再更新 Worker 及前端。GitHub Pages 的部署不含 Worker 與資料庫。舊 Worker 尚未更新時前端會抓取全量資料。舊前端仍可使用原有時間戳 API。
+- 本機 IndexedDB 升至 v3。若需回退前端，保留 v3 資料表定義以免舊版 Dexie 無法開啟資料庫，不要清除站點資料。
+
 ## 🚀 本地開發
+
+建議 Node.js 24。執行 `npm test` 會使用記憶體 SQLite 與模擬 IndexedDB，不會呼叫正式服務。
+
 
 ```bash
 git clone https://github.com/wkltueserc20/wkltueserc20.github.io.git
 cd wkltueserc20.github.io
-npm install
+npm ci
+npm test
 npm run dev
 ```
 
@@ -83,17 +95,21 @@ npm run dev
 | 項目 | 技術 |
 |------|------|
 | Frontend | React 19, TypeScript, Vite |
-| 樣式 | Tailwind CSS v4 |
+| 樣式 | Astryx Neutral、Tailwind CSS v4 |
 | 本地儲存 | IndexedDB (Dexie.js) |
 | 同步後端 | Cloudflare Workers + D1 |
 | PWA | vite-plugin-pwa (Service Worker) |
 | 部署 | GitHub Pages |
 
-**版本**：v9.22 (20260528)
+**版本**：v10.0.0（2026-12-15）
 
 ---
 
 ## 📋 更新記錄
+
+### v10.0.0（2026-12-15）
+- JSON 備份、CSV 相容匯入、待傳佇列、伺服器版本號及離線重試。
+- 首頁快速紀錄、照顧交接、五分鐘內相似紀錄提醒、桌面雙欄與鍵盤操作。
 
 ### v9.22 (2026-05-28)
 - 移除首頁快速記錄區塊（快速餵奶按鈕），簡化首頁佈局

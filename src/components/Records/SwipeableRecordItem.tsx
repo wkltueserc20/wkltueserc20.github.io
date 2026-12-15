@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { motion, useMotionValue, useTransform } from 'framer-motion';
+import { type PanInfo, motion, useMotionValue, useTransform } from 'framer-motion';
 
 interface SwipeableRecordItemProps {
   children: React.ReactNode;
@@ -29,7 +29,7 @@ export const SwipeableRecordItem: React.FC<SwipeableRecordItemProps> = ({ childr
     document.body.style.overflow = 'hidden';
   };
 
-  const handleDragEnd = (_: any, info: any) => {
+  const handleDragEnd = (_: unknown, info: PanInfo) => {
     delete document.body.dataset.dragLock;
     if (!document.querySelector('[data-bottom-sheet]')) {
       document.body.style.overflow = '';
@@ -46,14 +46,14 @@ export const SwipeableRecordItem: React.FC<SwipeableRecordItemProps> = ({ childr
 
   return (
     <div
-      className="relative overflow-hidden rounded-2xl bg-rose-500 select-none"
+      className="relative overflow-hidden rounded-2xl select-none"
       style={{ WebkitUserSelect: 'none', touchAction: 'pan-y' }}
     >
       <motion.div
         style={{ opacity }}
-        className="absolute inset-y-0 right-0 w-20 flex items-center justify-center z-0"
+        className="absolute inset-y-0 right-0 w-20 bg-rose-700 flex items-center justify-center z-0"
       >
-        <button
+        <button tabIndex={isOpen?0:-1} aria-hidden={!isOpen}
           onClick={(e) => { e.stopPropagation(); onDelete(); setIsOpen(false); }}
           className="w-full h-full text-white flex flex-col items-center justify-center gap-1 active:opacity-70"
         >
@@ -63,6 +63,8 @@ export const SwipeableRecordItem: React.FC<SwipeableRecordItemProps> = ({ childr
       </motion.div>
 
       <motion.div
+        role="button" tabIndex={0}
+        onKeyDown={e=>{if(e.key==='Delete')onDelete()}}
         drag="x"
         dragDirectionLock
         dragMomentum={false}

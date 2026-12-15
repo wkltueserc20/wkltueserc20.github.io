@@ -5,8 +5,8 @@ import { inferIngredients } from '../../utils/ingredientInference';
 interface SolidFoodStatsPageProps {
   records: Record[];
   isConnected: boolean;
-  onUpdateIngredients: (label: string, newIngredients: string[]) => void;
-  onRenameFood: (oldLabel: string, newLabel: string) => void;
+  onUpdateIngredients: (label: string, newIngredients: string[]) => Promise<boolean>;
+  onRenameFood: (oldLabel: string, newLabel: string) => Promise<boolean>;
 }
 
 interface FoodGroup {
@@ -33,7 +33,7 @@ interface IngredientSheetProps {
   current: string[];
   suggested: string[];
   allUsed: string[];
-  onAdd: (ingredient: string) => void;
+  onAdd: (ingredient: string) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -67,10 +67,10 @@ const IngredientSheet: React.FC<IngredientSheetProps> = ({ label, current, sugge
     return allUsed.filter(i => !current.includes(i) && (q === '' || i.includes(q)));
   }, [allUsed, current, input]);
 
-  const handleAdd = (ingredient: string) => {
+  const handleAdd = async (ingredient: string) => {
     const trimmed = ingredient.trim();
     if (trimmed && !current.includes(trimmed)) {
-      onAdd(trimmed);
+      if(!await onAdd(trimmed))return;
     }
     setInput('');
   };
@@ -154,7 +154,7 @@ const IngredientSheet: React.FC<IngredientSheetProps> = ({ label, current, sugge
 interface RenameSheetProps {
   oldLabel: string;
   groups: FoodGroup[];
-  onConfirm: (oldLabel: string, newLabel: string) => void;
+  onConfirm: (oldLabel: string, newLabel: string) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -165,11 +165,10 @@ const RenameSheet: React.FC<RenameSheetProps> = ({ oldLabel, groups, onConfirm, 
     ? groups.find(g => g.label === value.trim() && g.label !== oldLabel)
     : null;
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     const trimmed = value.trim();
     if (!trimmed || trimmed === oldLabel) { onClose(); return; }
-    onConfirm(oldLabel, trimmed);
-    onClose();
+    if(await onConfirm(oldLabel, trimmed))onClose();
   };
 
   return (
@@ -261,7 +260,7 @@ export const SolidFoodStatsPage: React.FC<SolidFoodStatsPageProps> = ({ records,
 
   const toggleExpand = useCallback((label: string) => {
     setExpandedFood(prev => (prev === label ? null : label));
-    try { navigator.vibrate?.(10); } catch {}
+    try { navigator.vibrate?.(10); } catch { /* 震動功能不可用 */ }
   }, []);
 
   const handleRemoveIngredient = (label: string, ingredient: string, e: React.MouseEvent) => {
@@ -272,11 +271,10 @@ export const SolidFoodStatsPage: React.FC<SolidFoodStatsPageProps> = ({ records,
     onUpdateIngredients(label, updated);
   };
 
-  const handleAddIngredient = (label: string, ingredient: string) => {
+  const handleAddIngredient = async (label: string, ingredient: string) => {
     const group = groups.find(g => g.label === label);
-    if (!group) return;
-    if (group.ingredients.includes(ingredient)) return;
-    onUpdateIngredients(label, [...group.ingredients, ingredient]);
+    if (!group || group.ingredients.includes(ingredient))return false;
+    return onUpdateIngredients(label, [...group.ingredients, ingredient]);
   };
 
   const activeGroup = sheetLabel ? groups.find(g => g.label === sheetLabel) : null;

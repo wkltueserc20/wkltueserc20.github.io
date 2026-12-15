@@ -6,6 +6,7 @@ export interface Env {
 interface SyncRequest {
   syncSecret: string;
   lastSyncAt: number;
+  revision?: number;
   changes: ClientRecord[];
 }
 
@@ -225,6 +226,20 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
       });
       await env.DB.batch(stmts);
     }
+  }
+
+  // Read the high-water mark and changed rows in one D1 transaction.
+  if (typeof body.revision === 'number' && Number.isSafeInteger(body.revision) && body.revision >= 0) {
+    const [head, rows] = await env.DB.batch<DbRow | {revision:number}>([
+      env.DB.prepare('SELECT COALESCE(MAX(revision),0) AS revision FROM sync_versions'),
+      env.DB.prepare('SELECT r.* FROM sync_versions v JOIN records r ON r.id=v.record_id WHERE v.revision > ?1 ORDER BY v.revision').bind(body.revision),
+    ]);
+    const latest = head.results[0];
+    if (!latest || !('revision' in latest)) throw Error('Missing revision');
+    return jsonResponse({
+      ok: true, revision: latest.revision,
+      records: (rows.results as DbRow[]).map(rowToClient), syncedAt: Date.now(),
+    });
   }
 
   // Pull: records updated after lastSyncAt

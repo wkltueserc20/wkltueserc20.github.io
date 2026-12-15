@@ -1,62 +1,86 @@
-import React from 'react';
-import type { Record, MilkType } from '../../types';
-import { formatTimeWithPeriod } from '../../utils/dateUtils';
+import { Baby, Bed, Sunrise, Utensils, ChevronDown, Users } from 'lucide-react';
+import type { Record } from '../../types';
 
-interface QuickRecordProps {
+export function QuickRecord({
+  records,
+  sleep,
+  feed,
+  toggle,
+  food,
+}: {
   records: Record[];
-  onQuickFeed: (milkType: MilkType, amount: number) => void;
-  onOpenMedication?: () => void;
+  sleep: boolean;
+  feed: (last?: Record) => void;
+  toggle: () => void;
+  food: () => void;
+}) {
+  const recent = (type: string) => records.find((r) => !r.isDeleted && r.type === type);
+  const last = recent('feeding');
+  return (
+    <section className="panel quick">
+      <h2>快速紀錄</h2>
+      <div className="quick-grid">
+        <button onClick={() => feed(last)}>
+          <Baby />
+          {last?.amount ? (last.milkType === 'breast' ? '母奶 ' : '配方 ') + last.amount + ' ml' : '餵奶'}
+        </button>
+        <button onClick={toggle}>
+          {sleep ? <Sunrise /> : <Bed />}
+          {sleep ? '起床' : '開始睡眠'}
+        </button>
+        <button onClick={food}>
+          <Utensils />
+          副食品
+        </button>
+      </div>
+    </section>
+  );
 }
 
-const formatRelative = (ts: number): string => {
-  const diff = Date.now() - ts;
-  if (diff < 60000) return '剛剛';
-  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分鐘前`;
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小時前`;
-  return `${Math.floor(diff / 86400000)} 天前`;
-};
-
-export const QuickRecord: React.FC<QuickRecordProps> = ({ records, onQuickFeed, onOpenMedication }) => {
-  const lastFeed = records.find(r => !r.isDeleted && r.type === 'feeding');
-  const lastMilkType = lastFeed?.milkType || 'formula';
-  const lastAmount = lastFeed?.amount || 180;
-
+export function Handoff({ records }: { records: Record[] }) {
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-sm border border-slate-100 dark:border-slate-700">
-      {lastFeed && (
-        <div className="flex items-center gap-2 px-1 mb-3 text-xs text-slate-400">
-          <span>上次：{formatTimeWithPeriod(lastFeed.timestamp)}</span>
-          <span>·</span>
-          <span>{lastAmount}ml {lastMilkType === 'formula' ? '配方' : '母奶'}</span>
-          <span>·</span>
-          <span>{formatRelative(lastFeed.timestamp)}</span>
-        </div>
-      )}
-      <p className="text-xs text-slate-400 uppercase tracking-widest mb-3 px-1 font-semibold">快速紀錄</p>
-      <div className="flex gap-2">
-        <button
-          onClick={() => onQuickFeed(lastMilkType as MilkType, lastAmount)}
-          className="flex-1 flex items-center justify-center gap-2 py-3 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-xl active:scale-95 transition-all font-semibold"
-        >
-          <span>{lastMilkType === 'formula' ? '🍼' : '🤱'}</span>
-          <span className="text-sm">{lastAmount}ml</span>
-        </button>
-        <button
-          onClick={() => onQuickFeed(lastMilkType === 'formula' ? 'breast' : 'formula', lastAmount)}
-          className="flex-1 flex items-center justify-center gap-2 py-3 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-xl active:scale-95 transition-all font-semibold"
-        >
-          <span>{lastMilkType === 'formula' ? '🤱' : '🍼'}</span>
-          <span className="text-sm">{lastMilkType === 'formula' ? '母奶' : '配方'}{lastAmount}ml</span>
-        </button>
-        {onOpenMedication && (
-          <button
-            onClick={onOpenMedication}
-            className="flex items-center justify-center gap-1 px-4 py-3 bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-xl active:scale-95 transition-all font-semibold"
-          >
-            <span>💊</span>
-          </button>
-        )}
-      </div>
-    </div>
+    <details className="panel handoff">
+      <summary>
+        <Users size={19} />
+        照顧交接
+        <ChevronDown size={18} />
+      </summary>
+      {(['feeding', 'sleep', 'babyfood', 'medication'] as const).map((type, i) => {
+        const r = records.find((x) => x.type === type && !x.isDeleted);
+        const time =
+          r &&
+          new Date(r.endTimestamp || r.timestamp).toLocaleString('zh-TW', {
+            month: 'numeric',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          });
+        const detail = !r
+          ? '尚無紀錄'
+          : type === 'feeding'
+            ? (r.milkType === 'breast' ? '母奶 ' : '配方 ') + (r.amount ?? '—') + ' ml'
+            : type === 'sleep'
+              ? r.endTimestamp
+                ? '已起床'
+                : r.amount
+                  ? r.amount + ' 分鐘'
+                  : '睡眠中'
+              : [r.label, r.amount != null ? r.amount + (type === 'babyfood' ? ' g' : r.subType || '') : ''].join(' ');
+        return (
+          <div key={type} className="handoff-line">
+            <strong>{['餵奶', '睡眠', '副食品', '用藥'][i]}</strong>
+            <div>
+              {detail}
+              {r && (
+                <p className="helper">
+                  {time} · {r.deviceName || '未命名裝置'}
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </details>
   );
-};
+}

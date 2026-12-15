@@ -4,8 +4,8 @@ import { BottomSheet } from '../Layout/BottomSheet';
 
 interface FormulaPageProps {
   records: Record[];
-  onAdd: (data: Omit<Record, 'id' | 'time' | 'updatedAt'>) => void;
-  onUpdate: (record: Record) => void;
+  onAdd: (data: Omit<Record, 'id' | 'time' | 'updatedAt'>) => Promise<boolean>;
+  onUpdate: (record: Record) => Promise<boolean>;
   onDelete: (id: string) => void;
 }
 
@@ -100,7 +100,7 @@ export const FormulaPage: React.FC<FormulaPageProps> = ({ records, onAdd, onUpda
   const toggleGroup = (brand: string) => {
     setExpandedGroups(prev => {
       const next = new Set(prev);
-      next.has(brand) ? next.delete(brand) : next.add(brand);
+      if(next.has(brand))next.delete(brand);else next.add(brand);
       return next;
     });
   };
@@ -108,7 +108,7 @@ export const FormulaPage: React.FC<FormulaPageProps> = ({ records, onAdd, onUpda
   const togglePriceGroup = (brand: string) => {
     setExpandedPriceGroups(prev => {
       const next = new Set(prev);
-      next.has(brand) ? next.delete(brand) : next.add(brand);
+      if(next.has(brand))next.delete(brand);else next.add(brand);
       return next;
     });
   };
@@ -276,11 +276,11 @@ export const FormulaPage: React.FC<FormulaPageProps> = ({ records, onAdd, onUpda
           brandOptions={brandOptions}
           getStoresForBrand={getStoresForBrand}
           getPriceForStoreAndBrand={getPriceForStoreAndBrand}
-          onSave={(data) => {
+          onSave={async (data) => {
             if (editRecord) {
-              onUpdate({ ...editRecord, ...data, updatedAt: Date.now() });
+              if(!await onUpdate({ ...editRecord, ...data, updatedAt: Date.now() }))return;
             } else {
-              onAdd({ ...data, type: 'formula_can' } as Omit<Record, 'id' | 'time' | 'updatedAt'>);
+              if(!await onAdd({ ...data, type: 'formula_can' } as Omit<Record, 'id' | 'time' | 'updatedAt'>))return;
             }
             setShowCanForm(false);
             setEditRecord(null);
@@ -299,11 +299,11 @@ export const FormulaPage: React.FC<FormulaPageProps> = ({ records, onAdd, onUpda
         <PriceForm
           initial={editRecord?.type === 'formula_price' ? editRecord : null}
           brandOptions={brandOptions}
-          onSave={(data) => {
+          onSave={async (data) => {
             if (editRecord) {
-              onUpdate({ ...editRecord, ...data, updatedAt: Date.now() });
+              if(!await onUpdate({ ...editRecord, ...data, updatedAt: Date.now() }))return;
             } else {
-              onAdd({ ...data, type: 'formula_price' } as Omit<Record, 'id' | 'time' | 'updatedAt'>);
+              if(!await onAdd({ ...data, type: 'formula_price' } as Omit<Record, 'id' | 'time' | 'updatedAt'>))return;
             }
             setShowPriceForm(false);
             setEditRecord(null);

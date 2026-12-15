@@ -2,7 +2,9 @@ import Dexie, { type Table } from 'dexie';
 import type { Record } from '../types';
 
 export class BabyTrackerDexie extends Dexie {
-  records!: Table<Record>;
+  records!: Table<Record, string>;
+  pending!: Table<{id:string; token:string}, string>;
+  cursors!: Table<{url:string; revision:number; at:number}, string>;
 
   constructor() {
     super('BabyTrackerDB');
@@ -12,6 +14,7 @@ export class BabyTrackerDexie extends Dexie {
     this.version(2).stores({
       records: 'id, type, timestamp, subType'
     });
+    this.version(3).stores({ pending: 'id', cursors: 'url' });
   }
 }
 
